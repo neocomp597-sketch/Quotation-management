@@ -8,6 +8,35 @@ export const SocketProvider = ({ children }) => {
     const wsRef = useRef(null);
     const reconnectAttemptsRef = useRef(0);
     const reconnectTimerRef = useRef(null);
+    // The connection dropped, so updates may have been missed: refresh the screens once it is back.
+    const missedUpdatesRef = useRef(false);
+    // Updates arriving together (a bulk change sends one per record) are passed on once per kind of
+    // record, so an open screen reloads once rather than once per record.
+    const pendingUpdatesRef = useRef(new Map());
+    const flushTimerRef = useRef(null);
+
+    const announceUpdate = useCallback((payload) => {
+        window.dispatchEvent(new CustomEvent('onCrmSocketUpdate', { detail: payload }));
+        if (payload.entity === 'NOTIFICATION' || payload.type === 'auth_refresh') {
+            window.dispatchEvent(new Event('onNotificationUpdate'));
+        }
+    }, []);
+
+    const queueUpdate = useCallback((payload) => {
+        // Permission changes name a user or role, so each one is passed on as it is.
+        if (payload.type !== 'crm_update' || payload.entity === 'PERMISSIONS') {
+            announceUpdate(payload);
+            return;
+        }
+        pendingUpdatesRef.current.set(payload.entity, payload);
+        if (flushTimerRef.current) return;
+        flushTimerRef.current = setTimeout(() => {
+            flushTimerRef.current = null;
+            const batch = [...pendingUpdatesRef.current.values()];
+            pendingUpdatesRef.current.clear();
+            batch.forEach(announceUpdate);
+        }, 500);
+    }, [announceUpdate]);
 
     const connect = useCallback(() => {
         let wsUrl = import.meta.env.VITE_WS_URL;
@@ -73,11 +102,16 @@ export const SocketProvider = ({ children }) => {
                     clearTimeout(reconnectTimerRef.current);
                     reconnectTimerRef.current = null;
                 }
-                // Dispatch realtime notification & data update events on connect/login
-                window.dispatchEvent(new Event('onNotificationUpdate'));
-                window.dispatchEvent(new CustomEvent('onCrmSocketUpdate', {
-                    detail: { entity: 'SYSTEM', action: 'LOGIN_REFRESH', timestamp: new Date().toISOString() }
-                }));
+                // Back after a dropped connection: reload what may have changed meanwhile. Not on the
+                // first connection or a deliberate reconnect (login): the screens have just loaded
+                // their data, and reloading it here loaded every screen twice.
+                if (missedUpdatesRef.current) {
+                    missedUpdatesRef.current = false;
+                    window.dispatchEvent(new Event('onNotificationUpdate'));
+                    window.dispatchEvent(new CustomEvent('onCrmSocketUpdate', {
+                        detail: { entity: 'SYSTEM', action: 'LOGIN_REFRESH', timestamp: new Date().toISOString() }
+                    }));
+                }
             };
 
             ws.onmessage = (event) => {
@@ -85,11 +119,7 @@ export const SocketProvider = ({ children }) => {
                     const payload = JSON.parse(event.data);
                     console.log('[WebSocketClient] Received live update:', payload);
                     if (payload.type === 'crm_update' || payload.type === 'auth_refresh' || payload.type === 'data_refresh') {
-                        const customEvent = new CustomEvent('onCrmSocketUpdate', { detail: payload });
-                        window.dispatchEvent(customEvent);
-                        if (payload.entity === 'NOTIFICATION' || payload.type === 'auth_refresh') {
-                            window.dispatchEvent(new Event('onNotificationUpdate'));
-                        }
+                        queueUpdate(payload);
                     }
                 } catch (err) {
                     console.error('[WebSocketClient] Error parsing message:', err);
@@ -98,6 +128,7 @@ export const SocketProvider = ({ children }) => {
 
             ws.onclose = () => {
                 setIsConnected(false);
+                missedUpdatesRef.current = true;
 
                 // Reconnect up to max 5 attempts
                 if (reconnectAttemptsRef.current < 5) {
@@ -122,7 +153,7 @@ export const SocketProvider = ({ children }) => {
                 setIsReconnecting(false);
             }
         }
-    }, []);
+    }, [queueUpdate]);
 
     const reconnectSocket = useCallback(() => {
         console.log('[WebSocketClient] Reconnect triggered for realtime data refresh');
@@ -158,6 +189,7 @@ export const SocketProvider = ({ children }) => {
 
         return () => {
             if (reconnectTimerRef.current) clearTimeout(reconnectTimerRef.current);
+            if (flushTimerRef.current) clearTimeout(flushTimerRef.current);
             window.removeEventListener('onAuthLogin', handleAuthLogin);
             window.removeEventListener('onAuthSessionChange', handleAuthSessionChange);
             window.removeEventListener('online', handleOnline);

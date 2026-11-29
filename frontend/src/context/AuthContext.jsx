@@ -303,7 +303,10 @@ export const AuthProvider = ({ children }) => {
             return;
         }
 
-        await refreshSession();
+        const session = await refreshSession();
+        // The live-update socket connected before this session had a token (it came back from the
+        // refresh cookie); the server only sends updates to signed-in browsers, so reconnect it.
+        if (session && !storedToken) window.dispatchEvent(new Event('onAuthSessionChange'));
     }, [dispatch, refreshSession, syncActiveBranchFromSession, syncBranchOptions]);
 
     useEffect(() => {
