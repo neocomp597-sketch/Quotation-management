@@ -985,3 +985,258 @@ html, body {
 
 
 
+
+/* ==========================================================================
+   Menu on a phone (components/MobileNavPanel.jsx)
+   Below 768px the sidebar opens as a panel of icon tiles with a search box and
+   section chips, instead of the list used on larger screens. These classes only
+   lay it out; colours come from the utility classes, so the dark theme covers
+   it too.
+   ========================================================================== */
+.mobile-nav-drawer {
+  width: min(88vw, 26rem);
+}
+
+.mobile-nav {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+}
+
+.mobile-nav-top {
+  flex-shrink: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.875rem;
+  padding: 1rem 1rem 0.875rem;
+}
+
+.mobile-nav-titlebar {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+}
+
+.mobile-nav-logo {
+  display: flex;
+  flex-shrink: 0;
+  width: 2.75rem;
+  height: 2.75rem;
+  padding: 0.375rem;
+  border-width: 1px;
+  border-radius: 1rem;
+}
+
+.mobile-nav-title {
+  font-size: 1.5rem;
+  font-weight: 900;
+  line-height: 1.1;
+  letter-spacing: -0.02em;
+}
+
+.mobile-nav-subtitle {
+  margin-top: 0.125rem;
+  font-size: 0.75rem;
+  font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.mobile-nav-close {
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: center;
+  width: 2.5rem;
+  height: 2.5rem;
+  border-width: 1px;
+  border-radius: 0.875rem;
+}
+
+.mobile-nav-search {
+  position: relative;
+  display: block;
+}
+
+.mobile-nav-search input {
+  width: 100%;
+  padding: 0.75rem 2.75rem;
+  border-radius: 1rem;
+  font-size: 0.9375rem;
+  font-weight: 600;
+  outline: none;
+  -webkit-appearance: none;
+  appearance: none;
+}
+
+.mobile-nav-search input::-webkit-search-cancel-button {
+  display: none;
+}
+
+.mobile-nav-search-icon {
+  position: absolute;
+  top: 50%;
+  left: 0.875rem;
+  transform: translateY(-50%);
+  pointer-events: none;
+}
+
+.mobile-nav-search-clear {
+  position: absolute;
+  top: 50%;
+  right: 0.5rem;
+  padding: 0.375rem;
+  border-radius: 9999px;
+  transform: translateY(-50%);
+}
+
+.mobile-nav-chips {
+  display: flex;
+  gap: 0.5rem;
+  margin: 0 -1rem;
+  padding: 0 1rem;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.mobile-nav-chips::-webkit-scrollbar {
+  display: none;
+}
+
+.mobile-nav-chip {
+  flex-shrink: 0;
+  padding: 0.375rem 0.875rem;
+  border-width: 1px;
+  border-radius: 9999px;
+  font-size: 0.75rem;
+  font-weight: 800;
+  white-space: nowrap;
+}
+
+.mobile-nav-scroll {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  padding: 0 1rem 2rem;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
+}
+
+.mobile-nav-results {
+  padding-top: 1rem;
+  font-size: 0.8125rem;
+  font-weight: 700;
+}
+
+.mobile-nav-section {
+  padding-top: 0.75rem;
+}
+
+/* A section title is a button: tapping it closes or opens the section. */
+.mobile-nav-section-head {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  width: 100%;
+  padding: 0.375rem 0;
+  font-size: 0.6875rem;
+  font-weight: 900;
+  letter-spacing: 0.14em;
+  text-align: left;
+  text-transform: uppercase;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.mobile-nav-section-head.is-open {
+  margin-bottom: 0.5rem;
+}
+
+.mobile-nav-chevron {
+  margin-left: auto;
+  transition: transform 0.2s ease;
+}
+
+.mobile-nav-section-head.is-open .mobile-nav-chevron {
+  transform: rotate(180deg);
+}
+
+.mobile-nav-count {
+  padding: 0.0625rem 0.4375rem;
+  border-radius: 9999px;
+  font-size: 0.625rem;
+  letter-spacing: 0;
+}
+
+.mobile-nav-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 1rem 0.625rem;
+}
+
+.mobile-nav-tile-wrap {
+  position: relative;
+}
+
+.mobile-nav-tile {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.5rem;
+  text-align: center;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.mobile-nav-tile-icon {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  aspect-ratio: 1 / 0.8;
+  border-width: 1px;
+  border-radius: 1.25rem;
+  transition: transform 0.15s ease;
+}
+
+.mobile-nav-tile:active .mobile-nav-tile-icon {
+  transform: scale(0.94);
+}
+
+.mobile-nav-tile-label {
+  display: -webkit-box;
+  overflow: hidden;
+  font-size: 0.75rem;
+  font-weight: 700;
+  line-height: 1.25;
+  overflow-wrap: anywhere;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+
+.mobile-nav-tile-hint {
+  margin-top: -0.375rem;
+  font-size: 0.5625rem;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.mobile-nav-star {
+  position: absolute;
+  top: 0.25rem;
+  right: 0.25rem;
+  padding: 0.3125rem;
+  border-radius: 9999px;
+  line-height: 0;
+}
+
+.mobile-nav-empty {
+  padding: 0.75rem 0.875rem;
+  border-width: 1px;
+  border-style: dashed;
+  border-radius: 1rem;
+  font-size: 0.75rem;
+  font-weight: 600;
+}
