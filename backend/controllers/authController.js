@@ -18,11 +18,15 @@ const {
 } = require('../utils/branchScope');
 
 const ACCESS_TOKEN_TTL = process.env.ACCESS_TOKEN_TTL || '20m';
-const REFRESH_TOKEN_DAYS = Number(process.env.REFRESH_TOKEN_DAYS || 30);
+// A session lasts until the user signs out (client, 2026-11-28: no automatic logout). Every
+// refresh pushes its expiry this far ahead again, so only a device left unused for this long
+// is signed out. Browsers keep a cookie for at most 400 days.
+const REFRESH_TOKEN_DAYS = Number(process.env.REFRESH_TOKEN_DAYS || 365);
 const REFRESH_TOKEN_SECONDS = REFRESH_TOKEN_DAYS * 24 * 60 * 60;
 const REFRESH_COOKIE_NAME = 'refreshToken';
-// Devices a user can stay signed in on at once; the oldest session is dropped beyond this.
-const MAX_DEVICE_SESSIONS = Number(process.env.MAX_DEVICE_SESSIONS || 10);
+// Devices a user can stay signed in on at once; beyond this the least recently used one is
+// signed out (shared logins are used on many machines).
+const MAX_DEVICE_SESSIONS = Number(process.env.MAX_DEVICE_SESSIONS || 20);
 const DEVICE_COOKIE_NAME = 'deviceId';
 
 const getJwtSecret = () => process.env.JWT_SECRET || 'secret123';
@@ -148,9 +152,14 @@ const createRefreshToken = (user, deviceId) => jwt.sign(
         deviceId,
         jti: crypto.randomUUID(),
     },
-    getRefreshSecret(),
-    { expiresIn: `${REFRESH_TOKEN_DAYS}d` }
+    // No expiry in the token itself: the stored session (refreshSessions / Redis) decides how
+    // long it lives, slides forward on every refresh, and is what logout revokes.
+    getRefreshSecret()
 );
+
+// Refresh tokens issued before sessions slid carry a 30-day `exp`; the stored session decides
+// instead, so a user signed in then is not signed out when that date passes.
+const verifyRefreshToken = (token) => jwt.verify(token, getRefreshSecret(), { ignoreExpiration: true });
 
 const isSecure = (req) => {
     if (!req) return false;
@@ -236,10 +245,41 @@ const storeRefreshSession = async (user, deviceId, refreshToken) => {
         { _id: user._id },
         { $pull: { refreshSessions: { $or: [{ deviceId }, { expiresAt: { $lt: new Date() } }] } } }
     );
-    await User.updateOne(
-        { _id: user._id },
-        { $push: { refreshSessions: { $each: [{ deviceId, tokenHash, expiresAt, createdAt: new Date() }], $slice: -MAX_DEVICE_SESSIONS } } }
+    await pushRefreshSession(user._id, { deviceId, tokenHash, expiresAt, createdAt: new Date() });
+};
+
+// Sorted by expiry, which every refresh moves forward, so the slice drops the device used
+// longest ago rather than the one signed in first.
+const pushRefreshSession = (userId, session) => User.updateOne(
+    { _id: userId },
+    { $push: { refreshSessions: { $each: [session], $sort: { expiresAt: 1 }, $slice: -MAX_DEVICE_SESSIONS } } }
+);
+
+/**
+ * Moves a session's expiry forward after a successful refresh, so a session in use never runs
+ * out. Updated in place: the entry is never missing, even for a moment, so a refresh from another
+ * tab at the same time still finds it. A session accepted only through Redis or the legacy
+ * single-session fields gets its per-device entry here.
+ */
+const extendRefreshSession = async (userId, deviceId, tokenHash) => {
+    const expiresAt = new Date(Date.now() + REFRESH_TOKEN_SECONDS * 1000);
+    const result = await User.updateOne(
+        { _id: userId, refreshSessions: { $elemMatch: { deviceId, tokenHash } } },
+        { $set: { 'refreshSessions.$.expiresAt': expiresAt } }
     );
+    if (result.matchedCount === 0) {
+        await pushRefreshSession(userId, { deviceId, tokenHash, expiresAt, createdAt: new Date() });
+    }
+
+    const redis = await getRedis();
+    if (redis) {
+        try {
+            await redis.expire(refreshKey(userId, deviceId), REFRESH_TOKEN_SECONDS);
+            await redis.expire(sessionSetKey(userId), REFRESH_TOKEN_SECONDS);
+        } catch (error) {
+            console.error('Failed to extend refresh session in Redis:', error.message);
+        }
+    }
 };
 
 /** True when the database holds this refresh token for this device and it has not expired. */
@@ -412,7 +452,7 @@ exports.refresh = async (req, res) => {
 
         let decoded;
         try {
-            decoded = jwt.verify(refreshToken, getRefreshSecret());
+            decoded = verifyRefreshToken(refreshToken);
         } catch {
             clearRefreshCookie(res, req);
             return res.status(401).json({ message: 'Refresh token invalid' });
@@ -444,9 +484,15 @@ exports.refresh = async (req, res) => {
             return res.status(403).json(blockedReason);
         }
 
+        // The session is valid either way; a failed write only means the expiry moves next time.
+        await extendRefreshSession(user._id, deviceId, tokenHash).catch((error) => {
+            console.error('Failed to extend refresh session:', error.message);
+        });
+
         // Keep refresh idempotent. A page reload can trigger overlapping refresh
         // requests; rotating the refresh token here lets the later request treat
-        // the earlier token as stolen and clear the cookie.
+        // the earlier token as stolen and clear the cookie. Setting the same token
+        // again restarts the cookie's lifetime.
         setDeviceCookie(res, deviceId, req);
         setRefreshCookie(res, refreshToken, req);
         res.json({
@@ -470,7 +516,7 @@ exports.logout = async (req, res) => {
         if (refreshToken) {
             let decoded;
             try {
-                decoded = jwt.verify(refreshToken, getRefreshSecret());
+                decoded = verifyRefreshToken(refreshToken);
                 await revokeRefreshSession(decoded.id, decoded.deviceId);
             } catch {
                 decoded = null;
