@@ -210,6 +210,8 @@ router.get('/activity/:id', protect, userController.getUserActivityById);
 router.post('/', protect, manageUsers, userController.createUser);
 router.get('/note', protect, userController.getUserNote);
 router.put('/note', protect, userController.updateUserNote);
+router.get('/favourite-menus', protect, userController.getFavouriteMenus);
+router.put('/favourite-menus', protect, userController.updateFavouriteMenus);
 router.put('/profile', protect, userController.updateUserProfile);
 router.put('/:id', protect, manageUsers, userController.updateUser);
 router.put('/:id/permissions', protect, manageUsers, userController.updateUserPermissions);

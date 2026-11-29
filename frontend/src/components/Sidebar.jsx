@@ -58,13 +58,40 @@ import {
     MdDevices,
     MdSupervisorAccount,
     MdGroups,
+    MdStar,
+    MdStarBorder,
 } from 'react-icons/md';
+import { toast } from 'react-toastify';
 import { useAuth } from '../context/AuthContext';
-import { companySettingsService, stockAuditService } from '../services/api';
+import { companySettingsService, stockAuditService, userService } from '../services/api';
 import { resolveImageUrl } from '../utils/helpers';
 
 // Whether the signed-in user has been added to any stock audit batch, kept across remounts.
 let auditBatchesCache = { userKey: null, has: false };
+
+// Favourites: the submenu items the user starred (their paths, in the order added), saved on the
+// user (users/favourite-menus, the same limit) and in this browser, so they show at once.
+const MAX_FAVOURITES = 30;
+const favouritesCacheKey = (userKey) => (userKey ? `sidebarFavourites:${userKey}` : null);
+const readCachedFavourites = (userKey) => {
+    const key = favouritesCacheKey(userKey);
+    if (!key) return [];
+    try {
+        const paths = JSON.parse(localStorage.getItem(key) || '[]');
+        return Array.isArray(paths) ? paths.filter((path) => typeof path === 'string') : [];
+    } catch {
+        return [];
+    }
+};
+const cacheFavourites = (userKey, paths) => {
+    const key = favouritesCacheKey(userKey);
+    if (!key) return;
+    try {
+        localStorage.setItem(key, JSON.stringify(paths));
+    } catch {
+        // Storage unavailable (private window): the server copy still holds them.
+    }
+};
 
 const Sidebar = ({ isOpen, toggleSidebar }) => {
     const location = useLocation();
@@ -102,6 +129,37 @@ const Sidebar = ({ isOpen, toggleSidebar }) => {
         window.addEventListener('brandingUpdated', fetchBranding);
         return () => window.removeEventListener('brandingUpdated', fetchBranding);
     }, []);
+
+    const [favourites, setFavourites] = useState(() => readCachedFavourites(userKey));
+    useEffect(() => {
+        if (!userKey) return undefined;
+        let cancelled = false;
+        userService.getFavouriteMenus()
+            .then((res) => {
+                const paths = Array.isArray(res.data?.paths) ? res.data.paths : [];
+                cacheFavourites(userKey, paths);
+                if (!cancelled) setFavourites(paths);
+            })
+            .catch(() => {});
+        return () => { cancelled = true; };
+    }, [userKey]);
+
+    const toggleFavourite = (path, name) => {
+        const previous = favourites;
+        const starred = previous.includes(path);
+        if (!starred && previous.length >= MAX_FAVOURITES) {
+            toast.info(`You can keep up to ${MAX_FAVOURITES} favourites. Remove one first.`);
+            return;
+        }
+        const next = starred ? previous.filter((item) => item !== path) : [...previous, path];
+        setFavourites(next);
+        cacheFavourites(userKey, next);
+        userService.updateFavouriteMenus(next).catch(() => {
+            setFavourites(previous);
+            cacheFavourites(userKey, previous);
+            toast.error(`Could not ${starred ? 'remove' : 'add'} ${name} ${starred ? 'from' : 'to'} Favourites. Try again.`);
+        });
+    };
 
     const toggleMenu = (key) => {
         setExpanded((prev) => ({ ...prev, [key]: !prev[key] }));
@@ -401,8 +459,34 @@ const Sidebar = ({ isOpen, toggleSidebar }) => {
         });
     }, [user, menuStructure, isSuperAdmin, isAdmin, hasAccess, hasAuditBatches]);
 
+    // The Favourites group at the top: the starred items the user can still open, in the order
+    // they were starred. A name used in several groups (Dashboard, Reports) shows its group too.
+    const favouriteGroup = useMemo(() => {
+        const groups = filteredMenuStructure.filter((item) => item.type === 'group');
+        if (!groups.length) return null;
+        const byPath = new Map();
+        const nameCounts = new Map();
+        groups.forEach((group) => group.children.forEach((child) => {
+            if (!byPath.has(child.path)) byPath.set(child.path, { ...child, groupName: group.name });
+            nameCounts.set(child.name, (nameCounts.get(child.name) || 0) + 1);
+        }));
+        return {
+            type: 'group',
+            key: 'favourites',
+            name: 'Favourites',
+            icon: <MdStar size={22} className="text-amber-500" />,
+            isFavourites: true,
+            children: favourites
+                .map((path) => byPath.get(path))
+                .filter(Boolean)
+                .map((child) => ({ ...child, groupHint: nameCounts.get(child.name) > 1 ? child.groupName : '' })),
+        };
+    }, [filteredMenuStructure, favourites]);
+
     const getAutoExpanded = (key, children) => {
         if (expanded[key] !== undefined) return expanded[key];
+        // Favourites start open; every other group opens when one of its pages is shown.
+        if (key === 'favourites') return true;
         return isChildActive(children);
     };
 
@@ -489,7 +573,7 @@ const Sidebar = ({ isOpen, toggleSidebar }) => {
                 </div>
 
                 <nav className="flex-1 overflow-y-auto overflow-x-hidden py-4 px-3 space-y-1 custom-scrollbar">
-                    {filteredMenuStructure.map((item) => {
+                    {[...(favouriteGroup ? [favouriteGroup] : []), ...filteredMenuStructure].map((item) => {
                         if (item.type === 'link') {
                             return (
                                 <NavLink
@@ -520,7 +604,8 @@ const Sidebar = ({ isOpen, toggleSidebar }) => {
                         }
 
                         const isExpanded = getAutoExpanded(item.key, item.children);
-                        const hasActiveChild = isChildActive(item.children);
+                        // A starred page also lights up its own group; Favourites stays plain.
+                        const hasActiveChild = !item.isFavourites && isChildActive(item.children);
 
                         return (
                             <div key={item.key}>
@@ -555,23 +640,61 @@ const Sidebar = ({ isOpen, toggleSidebar }) => {
 
                                 {isOpen && isExpanded && (
                                     <div className="ml-4 mt-1 space-y-0.5 border-l-2 border-slate-100 pl-3">
-                                        {item.children.map((child) => (
-                                            <NavLink
-                                                key={child.path}
-                                                to={child.path}
-                                                onClick={handleNavClick}
-                                                className={() => {
-                                                    const active = isPathActive(child.path);
-                                                    return `flex items-center gap-3 px-3 py-2.5 rounded-xl transition-all duration-200 group ${active
-                                                        ? 'bg-primary-600 text-white shadow-lg shadow-primary-600/20'
-                                                        : 'text-slate-500 hover:bg-slate-50 hover:text-primary-600'
-                                                        }`;
-                                                }}
-                                            >
-                                                <div className="shrink-0">{child.icon}</div>
-                                                <span className="text-sm font-semibold whitespace-nowrap">{child.name}</span>
-                                            </NavLink>
-                                        ))}
+                                        {item.isFavourites && item.children.length === 0 && (
+                                            <p className="px-3 py-2 text-xs font-semibold leading-snug text-slate-400">
+                                                Click the <MdStarBorder size={14} className="inline -mt-0.5" /> next to any menu item to pin it here.
+                                            </p>
+                                        )}
+                                        {item.children.map((child) => {
+                                            const active = isPathActive(child.path);
+                                            const starred = favourites.includes(child.path);
+                                            // Starred rows of the other groups always show their star; in Favourites it
+                                            // appears on hover like an unstarred one, so names keep the full width.
+                                            const starAlwaysShown = starred && !item.isFavourites;
+                                            return (
+                                                <div key={child.path} className="relative group/fav">
+                                                    <NavLink
+                                                        to={child.path}
+                                                        onClick={handleNavClick}
+                                                        title={child.groupHint ? `${child.name} (${child.groupHint})` : undefined}
+                                                        className={`flex items-center gap-3 pl-3 py-2.5 rounded-xl transition-all duration-200 group ${starAlwaysShown ? 'pr-8' : 'pr-8 md:pr-3'} ${active
+                                                            ? 'bg-primary-600 text-white shadow-lg shadow-primary-600/20'
+                                                            : 'text-slate-500 hover:bg-slate-50 hover:text-primary-600'
+                                                            }`}
+                                                    >
+                                                        <div className="shrink-0">{child.icon}</div>
+                                                        <span className="min-w-0 truncate text-sm font-semibold whitespace-nowrap">
+                                                            {child.name}
+                                                            {child.groupHint && (
+                                                                <span className={`block truncate text-[10px] font-bold uppercase tracking-wider ${active ? 'text-white/70' : 'text-slate-400'}`}>{child.groupHint}</span>
+                                                            )}
+                                                        </span>
+                                                    </NavLink>
+                                                    {/* Shown on hover on a computer (over the end of the row, so long names keep their
+                                                        room) and always, faint, on a phone; a starred row elsewhere shows it always. */}
+                                                    <button
+                                                        type="button"
+                                                        onClick={() => toggleFavourite(child.path, child.name)}
+                                                        aria-pressed={starred}
+                                                        aria-label={starred ? `Remove ${child.name} from Favourites` : `Add ${child.name} to Favourites`}
+                                                        title={starred ? 'Remove from Favourites' : 'Add to Favourites'}
+                                                        className={`absolute right-1.5 top-1/2 -translate-y-1/2 rounded-lg p-0.5 transition-opacity focus:opacity-100 ${starAlwaysShown
+                                                            ? 'opacity-100'
+                                                            : starred
+                                                                ? 'opacity-100 md:opacity-0 md:group-hover/fav:opacity-100'
+                                                                : 'opacity-50 md:opacity-0 md:group-hover/fav:opacity-100'
+                                                            } ${active
+                                                            ? 'text-white hover:bg-white/15'
+                                                            : starred
+                                                                ? 'bg-slate-50 text-amber-500 hover:bg-amber-50'
+                                                                : 'bg-slate-50 text-slate-400 hover:bg-slate-100 hover:text-amber-500'
+                                                            }`}
+                                                    >
+                                                        {starred ? <MdStar size={16} /> : <MdStarBorder size={16} />}
+                                                    </button>
+                                                </div>
+                                            );
+                                        })}
                                     </div>
                                 )}
                             </div>

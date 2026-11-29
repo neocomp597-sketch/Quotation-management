@@ -399,6 +399,9 @@ export const userService = {
   updateProfile: (data) => api.put("/users/profile", data),
   getNote: () => api.get("/users/note"),
   updateNote: (note) => api.put("/users/note", { note }),
+  // Sidebar Favourites: the menu paths the user starred.
+  getFavouriteMenus: () => api.get("/users/favourite-menus", { cache: false }),
+  updateFavouriteMenus: (paths) => api.put("/users/favourite-menus", { paths }),
   updateRole: (id, role, params) => api.patch(`/users/${id}/role`, { role }, { params }),
   update: (id, data, params) => api.put(`/users/${id}`, data, { params }),
   delete: (id, params) => api.delete(`/users/${id}`, { params }),

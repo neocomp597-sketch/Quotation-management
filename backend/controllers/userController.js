@@ -923,6 +923,51 @@ exports.getUserNote = async (req, res) => {
     }
 };
 
+// Sidebar Favourites: menu paths such as "/quotations?status=final", at most this many.
+const MAX_FAVOURITE_MENUS = 30;
+const cleanFavouriteMenus = (value) => {
+    if (!Array.isArray(value)) return null;
+    const paths = value
+        .filter((path) => typeof path === 'string')
+        .map((path) => path.trim())
+        .filter((path) => path.startsWith('/') && !path.startsWith('//') && path.length <= 300);
+    return [...new Set(paths)].slice(0, MAX_FAVOURITE_MENUS);
+};
+
+/** GET /users/favourite-menus: the menu paths the user starred, in the order they were added. */
+exports.getFavouriteMenus = async (req, res) => {
+    try {
+        const user = await User.findById(req.user.id).select('favouriteMenus').lean();
+        if (!user) {
+            return res.status(404).json({ message: 'User not found' });
+        }
+        res.json({ paths: user.favouriteMenus || [] });
+    } catch (error) {
+        console.error('[getFavouriteMenus] Error:', error.message);
+        res.status(500).json({ message: 'Failed to load favourites', error: error.message });
+    }
+};
+
+/** PUT /users/favourite-menus { paths }: replaces the user's Favourites. */
+exports.updateFavouriteMenus = async (req, res) => {
+    try {
+        const paths = cleanFavouriteMenus(req.body?.paths);
+        if (!paths) {
+            return res.status(400).json({ message: 'Send the favourites as a list of menu paths.' });
+        }
+        const user = await User.findByIdAndUpdate(req.user.id, { $set: { favouriteMenus: paths } }, { new: true })
+            .select('favouriteMenus')
+            .lean();
+        if (!user) {
+            return res.status(404).json({ message: 'User not found' });
+        }
+        res.json({ paths: user.favouriteMenus || [] });
+    } catch (error) {
+        console.error('[updateFavouriteMenus] Error:', error.message);
+        res.status(500).json({ message: 'Failed to save favourites', error: error.message });
+    }
+};
+
 exports.updateUserNote = async (req, res) => {
     try {
         const { note } = req.body;
