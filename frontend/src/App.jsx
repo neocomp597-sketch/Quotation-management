@@ -186,7 +186,7 @@ function App() {
   return (
     <AuthProvider>
       <ToastContainer
-        position="top-right"
+        position="bottom-center"
         autoClose={3000}
         hideProgressBar={false}
         newestOnTop
