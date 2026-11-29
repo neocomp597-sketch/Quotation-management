@@ -205,6 +205,8 @@ exports.updateCompanyStatus = async (req, res) => {
             { isActive, status },
             { new: true }
         );
+        // Every request checks the company's status from a one-minute cache: apply the change now.
+        await require('../middlewares/authMiddleware').invalidateCompanyStatusCache(id);
 
         let affectedUsers = 0;
         if (!isActive || ['SUSPENDED', 'DISABLED'].includes(status)) {

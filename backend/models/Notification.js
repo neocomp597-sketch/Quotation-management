@@ -23,5 +23,8 @@ const NotificationSchema = new mongoose.Schema({
 const tenantPlugin = require('./plugins/tenantPlugin');
 // Branch that owns this record; filled from the active branch on create and used for branch scoping (see tenantPlugin).
 NotificationSchema.add({ branchId: { type: mongoose.Schema.Types.ObjectId, ref: 'Branch', default: null, index: true } });
+// The bell's unread list (every page load and every 5 minutes, per user): without it each read
+// scanned every notification of every user.
+NotificationSchema.index({ userId: 1, isDismissed: 1, isRead: 1, createdAt: -1 });
 NotificationSchema.plugin(tenantPlugin);
 module.exports = mongoose.model('Notification', NotificationSchema);

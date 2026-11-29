@@ -136,8 +136,11 @@ exports.getEmployees = async (req, res) => {
         const query = andConditions.length > 0 ? { $and: andConditions } : {};
         const queryOptions = (req.query.allBranches === 'true' || req.query.forReporting === 'true') ? { bypassBranch: true } : {};
 
+        // Photos are kept in the record as images (one is 700 KB) and were most of a 2 MB list that
+        // pickers on many screens load; only screens that show them (?withPhotos=true) get them.
         const employees = await EmployeeProfile.find(query)
             .setOptions(queryOptions)
+            .select(req.query.withPhotos === 'true' ? '' : '-photo')
             .populate('reportingTo', 'name email designation employeeId branchId')
             .populate('branchId', 'name code branchPrefix')
             .populate('assignedBranches', 'name code branchPrefix')

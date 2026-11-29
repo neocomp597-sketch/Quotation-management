@@ -368,7 +368,22 @@ exports.getTicketBranchOptions = async (req, res) => {
 
 const EmployeeProfile = require('../models/EmployeeProfile');
 
-const getHierarchyUserAndStaffIds = async (user) => {
+// One request asks for the user's hierarchy several times (the register's MGR condition and its
+// tabs, the dashboard's visibility filter and MGR condition); it reads every user and employee of
+// the company, so it is read once per request user (req.user is one object per request).
+const hierarchyByUser = new WeakMap();
+const getHierarchyUserAndStaffIds = (user) => {
+    if (!user || typeof user !== 'object') return loadHierarchyUserAndStaffIds(user);
+    let pending = hierarchyByUser.get(user);
+    if (!pending) {
+        pending = loadHierarchyUserAndStaffIds(user);
+        hierarchyByUser.set(user, pending);
+        pending.catch(() => hierarchyByUser.delete(user));
+    }
+    return pending;
+};
+
+const loadHierarchyUserAndStaffIds = async (user) => {
     if (!user) {
         return {
             selfUserIds: [], selfEngineerIds: [], selfSalespersonIds: [],
@@ -580,15 +595,18 @@ exports.getTickets = async (req, res) => {
         // The register lists the tickets of the branch selected in the header (models/Ticket.js), or
         // of the Analytics card that opened it (routes: withBranchView), further limited by the
         // my/team/all hierarchy rules below.
+        // Independent reads, in parallel rather than one round trip after another.
+        const [mgrCondition, mgr1Condition, hierarchyInfo] = await Promise.all([
+            exports.getTicketMgrCondition(req),
+            mgr1FilterCondition(req.query.mgr1),
+            getHierarchyUserAndStaffIds(req.user)
+        ]);
         const andConditions = [];
-        const mgrCondition = await exports.getTicketMgrCondition(req);
         if (mgrCondition) andConditions.push(mgrCondition);
-        const mgr1Condition = await mgr1FilterCondition(req.query.mgr1);
         if (mgr1Condition) andConditions.push(mgr1Condition);
 
         // Cascading Reporting Hierarchy & Ticket Visibility Filter
         const tab = (req.query.tab || '').toLowerCase().trim();
-        const hierarchyInfo = await getHierarchyUserAndStaffIds(req.user);
 
         if (tab === 'my') {
             const selfUserObjIds = hierarchyInfo.selfUserIds.map(id => new mongoose.Types.ObjectId(id));

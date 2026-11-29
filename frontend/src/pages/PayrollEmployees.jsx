@@ -158,8 +158,10 @@ const PayrollEmployees = ({ isCreatePage, isEditPage }) => {
             if (branchFilter) params.branchId = branchFilter;
             if (search) params.search = search;
             
+            // The list shows photos and fills the edit form (which saves the photo back), so it
+            // asks for them; the all-branches list only feeds the Reporting To options.
             const [res, allRes] = await Promise.all([
-                payrollService.getEmployees(params),
+                payrollService.getEmployees({ ...params, withPhotos: true }),
                 payrollService.getEmployees({ allBranches: true })
             ]);
             setEmployees(res.data || []);
@@ -324,7 +326,7 @@ const PayrollEmployees = ({ isCreatePage, isEditPage }) => {
             if (found) {
                 populateForm(found);
             } else {
-                payrollService.getEmployees({ limit: 1000, allBranches: true }).then(res => {
+                payrollService.getEmployees({ limit: 1000, allBranches: true, withPhotos: true }).then(res => {
                     const list = res.data || [];
                     const item = list.find(e => e._id === routeId);
                     if (item) populateForm(item);

@@ -75,8 +75,22 @@ const getUserMgrAccess = async (user) => {
     return access;
 };
 
-/** getUserMgrAccess of the request user. */
-const getMgrAccess = (req) => getUserMgrAccess(req.user);
+/**
+ * getUserMgrAccess of the request user. Read once per request: one screen asks several times (the
+ * register's condition, its MGR notice, the dashboard), each time a round trip to the database. A
+ * change still applies from the next request.
+ */
+const accessByRequest = new WeakMap();
+const getMgrAccess = (req) => {
+    if (!req || typeof req !== 'object') return getUserMgrAccess(req?.user);
+    let pending = accessByRequest.get(req);
+    if (!pending) {
+        pending = getUserMgrAccess(req.user);
+        accessByRequest.set(req, pending);
+        pending.catch(() => accessByRequest.delete(req));
+    }
+    return pending;
+};
 
 /**
  * `access` (from getMgrAccess) for the screen: { mgr1: [{ _id, code, description }] }, so it can
@@ -134,7 +148,18 @@ const hiddenReasons = (access, product) => {
 };
 
 /** Ids of the products a user's `access` hides (see hiddenProductCondition), or null when it allows nothing. */
-const hiddenProductIds = async (access) => {
+// Per access object (one per request, see getMgrAccess), so a request reads the hidden products once.
+const hiddenIdsByAccess = new WeakMap();
+const hiddenProductIds = (access) => {
+    let pending = hiddenIdsByAccess.get(access);
+    if (!pending) {
+        pending = loadHiddenProductIds(access);
+        hiddenIdsByAccess.set(access, pending);
+        pending.catch(() => hiddenIdsByAccess.delete(access));
+    }
+    return pending;
+};
+const loadHiddenProductIds = async (access) => {
     const condition = hiddenProductCondition(access);
     if (!condition) return null;
     // MGR ids belong to one company, so they alone pick its products, pre-company ones included.
@@ -159,7 +184,8 @@ const accessCondition = async (access) => {
     if (!access[ACCESS_KNOWN]) return { productId: { $in: await filterProductIds(access) } };
     const hidden = await hiddenProductIds(access);
     if (!hidden) return { productId: { $in: [] } };
-    return { productId: { $nin: hidden, $ne: null } };
+    // A copy of the shared list: a query may change the condition it is given.
+    return { productId: { $nin: [...hidden], $ne: null } };
 };
 
 /** accessCondition of the request user. */

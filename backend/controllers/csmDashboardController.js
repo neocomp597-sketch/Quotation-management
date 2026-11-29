@@ -22,11 +22,11 @@ const dashboardTicketScope = async (req) => {
         engineerField: null,
         customCompanyId: req.user.companyId
     });
-    const conditions = [
-        await getVisibleTicketsFilter(req.user),
-        await getTicketMgrCondition(req),
-        await mgr1FilterCondition(req.query.mgr1)
-    ].filter(Boolean);
+    const conditions = (await Promise.all([
+        getVisibleTicketsFilter(req.user),
+        getTicketMgrCondition(req),
+        mgr1FilterCondition(req.query.mgr1)
+    ])).filter(Boolean);
     return conditions.length ? { ...scope, $and: conditions } : scope;
 };
 
@@ -94,10 +94,10 @@ exports.getBranchSummary = async (req, res) => {
             .lean();
         const nameOf = (id) => (id ? branches.find((branch) => String(branch._id) === id)?.name || 'Deleted Branch' : 'No Branch');
 
-        const rows = [];
-        for (const id of ids) {
-            rows.push({ branch: nameOf(id), noBranch: !id, ...(await cardCounts({ ...scope, branchId: id })) });
-        }
+        // The branches' counts in parallel rather than one branch after another.
+        const rows = await Promise.all(ids.map(async (id) => (
+            { branch: nameOf(id), noBranch: !id, ...(await cardCounts({ ...scope, branchId: id })) }
+        )));
         rows.sort((a, b) => Number(a.noBranch) - Number(b.noBranch) || a.branch.localeCompare(b.branch));
 
         const total = {};
@@ -117,68 +117,119 @@ exports.getStats = async (req, res) => {
 
         const baseScope = await dashboardTicketScope(req);
 
-        const counts = await cardCounts(baseScope);
+        // Every figure below is independent of the others: they are read in parallel rather than
+        // one round trip after another (the dashboard used to wait for some 15 in a row).
+        const [
+            counts, overdueCount, statusBreakdown, priorityBreakdown, categoryBreakdown,
+            slaCompliantRes, slaBreachedRes, resolvedTickets, engineerPerformance,
+            totalResolvedOrClosed, totalFCR, mgrAccess
+        ] = await Promise.all([
+            cardCounts(baseScope),
 
-        // Overdue tickets (any unresolved ticket past resolution due time)
-        const overdueCount = await Ticket.countDocuments({
-            ...baseScope,
-            status: { $nin: ['Resolved', 'Closed', 'Cancelled'] },
-            slaResolutionDue: { $lt: now }
-        });
+            // Overdue tickets (any unresolved ticket past resolution due time)
+            Ticket.countDocuments({
+                ...baseScope,
+                status: { $nin: ['Resolved', 'Closed', 'Cancelled'] },
+                slaResolutionDue: { $lt: now }
+            }),
 
-        // Status breakdown
-        const statusBreakdown = await Ticket.aggregate([
-            { $match: baseScope },
-            { $group: { _id: '$status', count: { $sum: 1 } } }
+            // Status breakdown
+            Ticket.aggregate([
+                { $match: baseScope },
+                { $group: { _id: '$status', count: { $sum: 1 } } }
+            ]),
+
+            // Priority breakdown
+            Ticket.aggregate([
+                { $match: baseScope },
+                {
+                    $lookup: {
+                        from: 'priorities',
+                        localField: 'priorityId',
+                        foreignField: '_id',
+                        as: 'priorityInfo'
+                    }
+                },
+                { $unwind: '$priorityInfo' },
+                { $group: { _id: '$priorityInfo.name', count: { $sum: 1 }, color: { $first: '$priorityInfo.color' } } }
+            ]),
+
+            // Category breakdown
+            Ticket.aggregate([
+                { $match: baseScope },
+                {
+                    $lookup: {
+                        from: 'ticketcategories',
+                        localField: 'categoryId',
+                        foreignField: '_id',
+                        as: 'catInfo'
+                    }
+                },
+                { $unwind: { path: '$catInfo', preserveNullAndEmptyArrays: true } },
+                { $group: { _id: { $ifNull: ['$catInfo.name', 'General Service'] }, count: { $sum: 1 } } }
+            ]),
+
+            // SLA compliance breach ratios
+            Ticket.countDocuments({
+                ...baseScope,
+                'isSlaBreached.resolution': false,
+                status: { $in: ['Resolved', 'Closed'] }
+            }),
+            Ticket.countDocuments({
+                ...baseScope,
+                'isSlaBreached.resolution': true
+            }),
+
+            // Average resolution time in hours
+            Ticket.find({
+                ...baseScope,
+                status: { $in: ['Resolved', 'Closed'] },
+                resolvedAt: { $exists: true }
+            }).select('createdAt resolvedAt').lean(),
+
+            // Leaderboard: engineer performance
+            Ticket.aggregate([
+                { $match: { ...baseScope, assignedEngineerId: { $ne: null }, status: { $in: ['Resolved', 'Closed'] } } },
+                {
+                    $group: {
+                        _id: '$assignedEngineerId',
+                        resolvedCount: { $sum: 1 },
+                        avgRating: { $avg: '$feedback.rating' }
+                    }
+                },
+                {
+                    $lookup: {
+                        from: 'engineers',
+                        localField: '_id',
+                        foreignField: '_id',
+                        as: 'engineer'
+                    }
+                },
+                { $unwind: '$engineer' },
+                {
+                    $project: {
+                        name: '$engineer.name',
+                        resolvedCount: 1,
+                        avgRating: { $ifNull: [{ $round: ['$avgRating', 1] }, 0] }
+                    }
+                },
+                { $sort: { resolvedCount: -1 } },
+                { $limit: 5 }
+            ]),
+
+            Ticket.countDocuments({
+                ...baseScope,
+                status: { $in: ['Resolved', 'Closed'] }
+            }),
+            Ticket.countDocuments({
+                ...baseScope,
+                status: { $in: ['Resolved', 'Closed'] },
+                isFirstCallResolved: true
+            }),
+
+            // What the user's MGR access limits them to, for the screen's notice; null when not limited.
+            getMgrAccess(req).then(describeMgrAccess)
         ]);
-
-        // Priority breakdown
-        const priorityBreakdown = await Ticket.aggregate([
-            { $match: baseScope },
-            {
-                $lookup: {
-                    from: 'priorities',
-                    localField: 'priorityId',
-                    foreignField: '_id',
-                    as: 'priorityInfo'
-                }
-            },
-            { $unwind: '$priorityInfo' },
-            { $group: { _id: '$priorityInfo.name', count: { $sum: 1 }, color: { $first: '$priorityInfo.color' } } }
-        ]);
-
-        // Category breakdown
-        const categoryBreakdown = await Ticket.aggregate([
-            { $match: baseScope },
-            {
-                $lookup: {
-                    from: 'ticketcategories',
-                    localField: 'categoryId',
-                    foreignField: '_id',
-                    as: 'catInfo'
-                }
-            },
-            { $unwind: { path: '$catInfo', preserveNullAndEmptyArrays: true } },
-            { $group: { _id: { $ifNull: ['$catInfo.name', 'General Service'] }, count: { $sum: 1 } } }
-        ]);
-
-        // SLA compliance breach ratios
-        const slaCompliantRes = await Ticket.countDocuments({
-            ...baseScope,
-            'isSlaBreached.resolution': false,
-            status: { $in: ['Resolved', 'Closed'] }
-        });
-        const slaBreachedRes = await Ticket.countDocuments({
-            ...baseScope,
-            'isSlaBreached.resolution': true
-        });
-
-        // Average resolution time in hours
-        const resolvedTickets = await Ticket.find({
-            ...baseScope,
-            status: { $in: ['Resolved', 'Closed'] },
-            resolvedAt: { $exists: true }
-        }).select('createdAt resolvedAt').lean();
 
         let avgResolutionHours = 0;
         if (resolvedTickets.length > 0) {
@@ -189,45 +240,6 @@ exports.getStats = async (req, res) => {
             avgResolutionHours = parseFloat((totalHours / resolvedTickets.length).toFixed(1));
         }
 
-        // Leaderboard: engineer performance
-        const engineerPerformance = await Ticket.aggregate([
-            { $match: { ...baseScope, assignedEngineerId: { $ne: null }, status: { $in: ['Resolved', 'Closed'] } } },
-            {
-                $group: {
-                    _id: '$assignedEngineerId',
-                    resolvedCount: { $sum: 1 },
-                    avgRating: { $avg: '$feedback.rating' }
-                }
-            },
-            {
-                $lookup: {
-                    from: 'engineers',
-                    localField: '_id',
-                    foreignField: '_id',
-                    as: 'engineer'
-                }
-            },
-            { $unwind: '$engineer' },
-            {
-                $project: {
-                    name: '$engineer.name',
-                    resolvedCount: 1,
-                    avgRating: { $ifNull: [{ $round: ['$avgRating', 1] }, 0] }
-                }
-            },
-            { $sort: { resolvedCount: -1 } },
-            { $limit: 5 }
-        ]);
-
-        const totalResolvedOrClosed = await Ticket.countDocuments({
-            ...baseScope,
-            status: { $in: ['Resolved', 'Closed'] }
-        });
-        const totalFCR = await Ticket.countDocuments({
-            ...baseScope,
-            status: { $in: ['Resolved', 'Closed'] },
-            isFirstCallResolved: true
-        });
         const fcrRate = totalResolvedOrClosed > 0 ? parseFloat(((totalFCR / totalResolvedOrClosed) * 100).toFixed(1)) : 0;
 
         res.json({
@@ -245,8 +257,7 @@ exports.getStats = async (req, res) => {
             ],
             avgResolutionHours,
             engineerPerformance,
-            // What the user's MGR access limits them to, for the screen's notice; null when not limited.
-            mgrAccess: await describeMgrAccess(await getMgrAccess(req))
+            mgrAccess
         });
     } catch (error) {
         console.error('CSM Dashboard stats error:', error);

@@ -44,6 +44,29 @@ const invalidateAuthUserCache = async (userId) => {
     await invalidateCache(`auth:user:${userId}:*`);
 };
 
+/**
+ * Whether the company may use the application. Read on every request, so it is cached for a minute
+ * (a database round trip saved on every API call); suspending or reactivating a company clears it
+ * at once (invalidateCompanyStatusCache).
+ */
+const COMPANY_STATUS_CACHE_TTL_SECONDS = Number(process.env.COMPANY_STATUS_CACHE_TTL_SECONDS || 60);
+const companyStatusCacheKey = (companyId) => `auth:company:${companyId}`;
+const isCompanyActive = async (companyId) => {
+    const key = companyStatusCacheKey(companyId);
+    const { redis, hit, value } = await getCachedJson(key);
+    if (hit) return value === true;
+    const Company = require('../models/Company');
+    const company = await Company.findById(companyId).select('isActive status').lean();
+    const active = Boolean(company) && company.isActive !== false && !['SUSPENDED', 'DISABLED'].includes(company.status);
+    await setCachedJson(redis, key, active, COMPANY_STATUS_CACHE_TTL_SECONDS);
+    return active;
+};
+const invalidateCompanyStatusCache = async (companyId) => {
+    if (!companyId) return;
+    const { invalidateCache } = require('../utils/cacheInvalidation');
+    await invalidateCache(companyStatusCacheKey(companyId));
+};
+
 // Platform-level super admin screens (companies, platform users, audit logs) are
 // not branch data, so they are the one place the branch scope is not applied.
 const isPlatformAdminRequest = (req) => /^\/api\/super-admin(\/|\?|$)/.test(req.originalUrl || '');
@@ -112,12 +135,8 @@ exports.protect = async (req, res, next) => {
                 }
             }
 
-            if (!isSuperAdmin && resolvedCompanyId) {
-                const Company = require('../models/Company');
-                const company = await Company.findById(resolvedCompanyId).select('isActive status').lean();
-                if (!company || company.isActive === false || ['SUSPENDED', 'DISABLED'].includes(company.status)) {
-                    return res.status(403).json({ message: 'Company account is suspended' });
-                }
+            if (!isSuperAdmin && resolvedCompanyId && !(await isCompanyActive(resolvedCompanyId))) {
+                return res.status(403).json({ message: 'Company account is suspended' });
             }
 
             let resolvedVendorId = user.vendorId?.toString?.() || user.vendorId || null;
@@ -237,3 +256,4 @@ exports.superAdmin = (req, res, next) => {
 
 exports.isSuperAdminRole = isSuperAdminRole;
 exports.invalidateAuthUserCache = invalidateAuthUserCache;
+exports.invalidateCompanyStatusCache = invalidateCompanyStatusCache;

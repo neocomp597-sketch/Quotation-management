@@ -56,6 +56,12 @@ AssetSchema.index({ customerId: 1, serialNumber: 1 });
 AssetSchema.index({ companyId: 1, createdAt: -1, _id: -1 });
 AssetSchema.index({ companyId: 1, branchId: 1, createdAt: -1, _id: -1 });
 AssetSchema.index({ companyId: 1, status: 1, createdAt: -1, _id: -1 });
+// Invoice Bulk Upload's status cards count a branch's serials by status (a busy branch holds 40,000+).
+AssetSchema.index({ companyId: 1, branchId: 1, status: 1 });
+// Serial No List's order (newest sale first). Its filter is "held by the branch OR sold to one of
+// its customers", which no branch index can return in date order, so every page sorted the whole
+// branch (43,000+ serials); walking the company's serials in this order stops after one page.
+AssetSchema.index({ companyId: 1, saleDate: -1, createdAt: -1 });
 AssetSchema.index(
     { companyId: 1, serialNumberKey: 1 },
     { unique: true, partialFilterExpression: { serialNumberKey: { $type: 'string', $gt: '' } } }

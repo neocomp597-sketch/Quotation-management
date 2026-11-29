@@ -434,12 +434,14 @@ exports.listSerials = async (req, res) => {
         const range = dateRange(req.query);
         if (range) and.push(saleDateCondition(range));
         if (and.length) query.$and = and;
-        const { products, mgrAccess } = await productScope(req);
+        // Independent reads, in parallel rather than one round trip after another.
+        const [{ products, mgrAccess }, assetFilter, scope] = await Promise.all([
+            productScope(req),
+            ownershipFilter(req.query.ownership),
+            listScope(req)
+        ]);
         if (products) query.productId = products;
-
-        const assetFilter = await ownershipFilter(req.query.ownership);
         if (assetFilter) query._id = assetFilter;
-        const scope = await listScope(req);
         const scopedQuery = inScope(query, scope);
 
         const [assets, total, userCount] = await Promise.all([

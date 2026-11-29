@@ -99,7 +99,7 @@ const OrgChart = () => {
         try {
             setLoading(true);
             const [empRes, branchRes, deptRes] = await Promise.allSettled([
-                payrollService.getEmployees(),
+                payrollService.getEmployees({ withPhotos: true }),
                 branchService.getAll(),
                 payrollService.getDepartments()
             ]);
