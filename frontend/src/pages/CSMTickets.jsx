@@ -1897,6 +1897,7 @@ const CSMTickets = () => {
                 'Source': t.source || '',
                 'Issue Date': formatDate(t.createdAt, ''),
                 'Resolved Date': formatDate(t.resolvedAt, ''),
+                'Created By': t.createdBy?.name || '',
                 'Assigned Engineer': t.assignedEngineerId?.name || 'Unassigned'
             }));
 
@@ -2675,10 +2676,7 @@ const CSMTickets = () => {
                                                     {t.priorityId?.name || 'Medium'}
                                                 </span>
                                             </MobileField>
-                                            <MobileField label="Engineer">
-                                                {t.assignedEngineerId?.name || 'Unassigned'}
-                                                {t.assignedSalespersonId && <span className="block text-xs text-primary-600">Sales rep: {t.assignedSalespersonId.name}</span>}
-                                            </MobileField>
+                                            <MobileField label="Created By">{t.createdBy?.name || '-'}</MobileField>
                                             <MobileField label="Invoice No.">{invoiceNo}</MobileField>
                                             <MobileField label="Product Sr. No.">{productSrNo}</MobileField>
                                         </MobileFields>
@@ -2698,7 +2696,7 @@ const CSMTickets = () => {
                             <table className="w-full text-left border-collapse">
                                 <thead>
                                     {/* Text columns wrap so the table fits wide screens. From 1024px up the
-                                        Engineer and Action columns stay pinned on the right (Engineer's offset is
+                                        Created By and Action columns stay pinned on the right (Created By's offset is
                                         the Action column's fixed width), so Details is reachable without
                                         scrolling the table sideways; Status and Priority come right after the
                                         ticket number, so the pinned columns do not cover them. Below 1024px
@@ -2712,7 +2710,7 @@ const CSMTickets = () => {
                                         <th className="px-2.5 py-3">Subject</th>
                                         <th className="px-2.5 py-3">Invoice No.</th>
                                         <th className="px-2.5 py-3">Product Sr. No.</th>
-                                        <th className="px-2.5 py-3 lg:sticky lg:right-[8.5rem] bg-slate-50 lg:shadow-[-6px_0_6px_-6px_rgba(15,23,42,0.15)]">Engineer</th>
+                                        <th className="px-2.5 py-3 lg:sticky lg:right-[8.5rem] bg-slate-50 lg:shadow-[-6px_0_6px_-6px_rgba(15,23,42,0.15)]">Created By</th>
                                         <th className="w-[8.5rem] min-w-[8.5rem] px-2 py-3 text-center whitespace-nowrap lg:sticky lg:right-0 bg-slate-50">Action</th>
                                     </tr>
                                 </thead>
@@ -2783,12 +2781,7 @@ const CSMTickets = () => {
                                                 </td>
                                                 <td className="px-2.5 py-3 text-slate-500 lg:sticky lg:right-[8.5rem] bg-white lg:shadow-[-6px_0_6px_-6px_rgba(15,23,42,0.15)]">
                                                     <div className="min-w-[5.75rem] max-w-[10rem] break-words leading-snug">
-                                                        <div>{t.assignedEngineerId?.name || 'Unassigned'}</div>
-                                                        {t.assignedSalespersonId && (
-                                                            <div className="text-[10px] text-primary-600 font-black uppercase tracking-tight mt-1">
-                                                                Sales rep: {t.assignedSalespersonId.name}
-                                                            </div>
-                                                        )}
+                                                        {t.createdBy?.name || '-'}
                                                     </div>
                                                 </td>
                                                 <td className="w-[8.5rem] min-w-[8.5rem] px-2 py-3 text-center whitespace-nowrap lg:sticky lg:right-0 bg-white">

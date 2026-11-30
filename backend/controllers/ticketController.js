@@ -395,9 +395,12 @@ const loadHierarchyUserAndStaffIds = async (user) => {
     const currentUserIdStr = (user.id || user._id || '').toString();
     const currentUserEmail = (user.email || '').toLowerCase().trim();
 
+    // The reporting tree spans branches (a supervisor often works in another branch than their
+    // team), so employees are read from every branch; the tickets stay limited to the branch
+    // selected in the header by the register's own query.
     const [allUsers, allEmployees] = await Promise.all([
         User.find({ companyId }).select('_id email reportsTo').lean(),
-        EmployeeProfile.find({ companyId }).select('_id email reportingTo userId').lean()
+        EmployeeProfile.find({ companyId }).setOptions({ bypassBranch: true }).select('_id email reportingTo secondaryReportingTo userId').lean()
     ]);
 
     const userIdByEmail = new Map();
@@ -451,12 +454,15 @@ const loadHierarchyUserAndStaffIds = async (user) => {
         const parentEmpId = empQueue.shift();
         allEmployees.forEach(e => {
             const eIdStr = e._id.toString();
-            const parentId = e.reportingTo ? (e.reportingTo._id || e.reportingTo).toString() : null;
-            if (parentId === parentEmpId && !visitedEmps.has(eIdStr)) {
+            // Reporting To (Main) or (Sub): both supervisors have the employee in their team.
+            const parentIds = [e.reportingTo, e.secondaryReportingTo]
+                .filter(Boolean)
+                .map(p => (p._id || p).toString());
+            if (parentIds.includes(parentEmpId) && !visitedEmps.has(eIdStr)) {
                 visitedEmps.add(eIdStr);
                 if (e.email) teamEmailsSet.add(e.email.toLowerCase().trim());
                 if (e.userId) teamUserIdsSet.add(e.userId.toString());
-                
+
                 if (e.email && userIdByEmail.has(e.email.toLowerCase().trim())) {
                     const matchedUserId = userIdByEmail.get(e.email.toLowerCase().trim());
                     teamUserIdsSet.add(matchedUserId);
@@ -692,14 +698,15 @@ exports.getTickets = async (req, res) => {
             const Product = require('../models/Product');
             const Salesperson = require('../models/Salesperson');
 
-            const [customerIds, assetIds, invoiceIds, engineerIds, productIds, salespersonIds, contactIds] = await Promise.all([
+            const [customerIds, assetIds, invoiceIds, engineerIds, productIds, salespersonIds, contactIds, creatorIds] = await Promise.all([
                 Customer.find({ companyId, $or: [{ customerName: regex }, { companyName: regex }, { mobile: regex }, { email: regex }] }).setOptions({ bypassBranch: true }).distinct('_id'),
                 Asset.find({ companyId, serialNumber: regex }).setOptions({ bypassBranch: true }).distinct('_id'),
                 Voucher.find({ companyId, $or: [{ voucherNumber: regex }, { invoiceNumber: regex }] }).distinct('_id'),
                 Engineer.find({ companyId, $or: [{ name: regex }, { email: regex }] }).distinct('_id'),
                 Product.find({ companyId, $or: [{ productName: regex }, { productCode: regex }] }).distinct('_id'),
                 Salesperson.find({ companyId, name: regex }).distinct('_id'),
-                CustomerContact.find({ companyId, $or: [{ contactName: regex }, { mobileNo: regex }, { email: regex }] }).setOptions({ bypassBranch: true }).distinct('_id')
+                CustomerContact.find({ companyId, $or: [{ contactName: regex }, { mobileNo: regex }, { email: regex }] }).setOptions({ bypassBranch: true }).distinct('_id'),
+                User.find({ companyId, name: regex }).setOptions({ bypassBranch: true }).distinct('_id')
             ]);
 
             andConditions.push({
@@ -730,7 +737,9 @@ exports.getTickets = async (req, res) => {
                     // Engineer
                     { assignedEngineerId: { $in: engineerIds } },
                     { assignedEngineerIds: { $in: engineerIds } },
-                    { assignedSalespersonId: { $in: salespersonIds } }
+                    { assignedSalespersonId: { $in: salespersonIds } },
+                    // Created By
+                    { createdBy: { $in: creatorIds } }
                 ]
             });
         }
@@ -757,6 +766,8 @@ exports.getTickets = async (req, res) => {
                 .populate({ path: 'assetId', select: 'serialNumber', options: CROSS_BRANCH })
                 .populate('invoiceId', 'voucherNumber invoiceNumber')
                 .populate('assignedSalespersonId', 'name email mobile')
+                // The register's Created By column; the creator may work in another branch.
+                .populate({ path: 'createdBy', select: 'name', options: CROSS_BRANCH })
                 .populate('branchId', 'name code branchPrefix')
                 .sort({ createdAt: -1 })
                 .skip(skip)

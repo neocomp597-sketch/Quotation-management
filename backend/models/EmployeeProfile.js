@@ -51,7 +51,11 @@ const EmployeeProfileSchema = new mongoose.Schema({
     name: { type: String, required: true },
     email: { type: String, trim: true },
     mobile: { type: String, trim: true },
+    // Reporting To (Main).
     reportingTo: { type: mongoose.Schema.Types.ObjectId, ref: 'EmployeeProfile', default: null },
+    // Reporting To (Sub): a second supervisor. Like the main one, they see this employee's
+    // tickets (and those of the people under them) in My Team Tickets.
+    secondaryReportingTo: { type: mongoose.Schema.Types.ObjectId, ref: 'EmployeeProfile', default: null },
     pan: { type: String, uppercase: true, trim: true },
     aadhaar: { type: String, trim: true },
     uan: { type: String, trim: true },

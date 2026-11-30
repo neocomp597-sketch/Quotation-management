@@ -65,7 +65,7 @@ const PayrollEmployees = ({ isCreatePage, isEditPage }) => {
 
     // Form states
     const [basicForm, setBasicForm] = useState({
-        branchId: '', assignedBranches: [], assignedTerritories: [], employeeId: '', externalEmployeeCode: '', gender: 'Male', name: '', email: '', mobile: '', reportingTo: '', dob: '', joiningDate: '', lastWorkingDate: '', department: '', designation: '', workerType: 'PERMANENT WORKER', employeeType: 'ONSITE', status: 'Active',
+        branchId: '', assignedBranches: [], assignedTerritories: [], employeeId: '', externalEmployeeCode: '', gender: 'Male', name: '', email: '', mobile: '', reportingTo: '', secondaryReportingTo: '', dob: '', joiningDate: '', lastWorkingDate: '', department: '', designation: '', workerType: 'PERMANENT WORKER', employeeType: 'ONSITE', status: 'Active',
         photo: '', familyDetails: [],
         pan: '', aadhaar: '', uan: '', pfNumber: '', esiNumber: '',
         bankName: '', accountNumber: '', ifscCode: ''
@@ -273,7 +273,7 @@ const PayrollEmployees = ({ isCreatePage, isEditPage }) => {
         if (isCreatePage) {
             setSelectedEmp(null);
             setBasicForm({
-                branchId: '', assignedBranches: [], assignedTerritories: [], employeeId: '', externalEmployeeCode: '', gender: 'Male', name: '', email: '', mobile: '', reportingTo: '', dob: '', joiningDate: new Date().toISOString().substring(0, 10), lastWorkingDate: '',
+                branchId: '', assignedBranches: [], assignedTerritories: [], employeeId: '', externalEmployeeCode: '', gender: 'Male', name: '', email: '', mobile: '', reportingTo: '', secondaryReportingTo: '', dob: '', joiningDate: new Date().toISOString().substring(0, 10), lastWorkingDate: '',
                 department: '', designation: '', workerType: 'PERMANENT WORKER', employeeType: 'ONSITE', status: 'Active',
                 photo: '', familyDetails: [],
                 pan: '', aadhaar: '', uan: '', pfNumber: '', esiNumber: '',
@@ -302,6 +302,7 @@ const PayrollEmployees = ({ isCreatePage, isEditPage }) => {
                     email: emp.email || '',
                     mobile: emp.mobile || '',
                     reportingTo: emp.reportingTo?._id || emp.reportingTo || '',
+                    secondaryReportingTo: emp.secondaryReportingTo?._id || emp.secondaryReportingTo || '',
                     dob: emp.dob ? new Date(emp.dob).toISOString().substring(0, 10) : '',
                     joiningDate: emp.joiningDate ? new Date(emp.joiningDate).toISOString().substring(0, 10) : '',
                     lastWorkingDate: emp.lastWorkingDate ? new Date(emp.lastWorkingDate).toISOString().substring(0, 10) : '',
@@ -680,6 +681,21 @@ const PayrollEmployees = ({ isCreatePage, isEditPage }) => {
     const inputClass = "w-full px-4 py-2 bg-slate-50 border border-slate-200 rounded-xl text-slate-700 font-medium focus:ring-2 focus:ring-primary-500 focus:border-primary-500 outline-none transition-all";
     const labelClass = "block text-xs font-bold text-slate-400 uppercase mb-1.5";
 
+    // Options of the Reporting To (Main) / (Sub) pickers: active employees of every branch, plus the
+    // one already chosen (`keep`) even if inactive, without the employee being edited and without the
+    // person chosen in the other picker (`other`), so Main and Sub are always two different people.
+    const reportingOptions = (keep, other) => (allEmployees.length ? allEmployees : employees)
+        .filter(emp => (emp.status === 'Active' || !emp.status || String(emp._id) === String(keep))
+            && String(emp._id) !== String(selectedEmp?._id)
+            && (!other || String(emp._id) !== String(other)))
+        .map(emp => {
+            const bName = emp.branchId?.name || (Array.isArray(emp.assignedBranches) && emp.assignedBranches[0]?.name) || '';
+            return {
+                value: emp._id,
+                label: `${emp.name}${emp.designation ? ` (${emp.designation})` : ''}${emp.employeeId ? ` - ID: ${emp.employeeId}` : ''}${bName ? ` - ${bName}` : ''}`
+            };
+        });
+
     const getStatusClass = (status) => {
         switch (status) {
             case 'Active':
@@ -1048,6 +1064,11 @@ const PayrollEmployees = ({ isCreatePage, isEditPage }) => {
                                                                 Supervisor: {emp.reportingTo.name}
                                                             </p>
                                                         )}
+                                                        {emp.secondaryReportingTo?.name && (
+                                                            <p className="text-[11px] text-teal-600 font-medium">
+                                                                Sub Supervisor: {emp.secondaryReportingTo.name}
+                                                            </p>
+                                                        )}
                                                     </div>
                                                 </div>
                                             </td>
@@ -1413,21 +1434,23 @@ const PayrollEmployees = ({ isCreatePage, isEditPage }) => {
                                                 />
                                             </div>
                                             <div>
-                                                <label className={labelClass}>Reporting To</label>
+                                                <label className={labelClass}>Reporting To (Main)</label>
                                                 <SearchableSelect
-                                                    options={(allEmployees.length ? allEmployees : employees)
-                                                        .filter(emp => (emp.status === 'Active' || !emp.status || String(emp._id) === String(basicForm.reportingTo)) && String(emp._id) !== String(selectedEmp?._id))
-                                                        .map(emp => {
-                                                            const bName = emp.branchId?.name || (Array.isArray(emp.assignedBranches) && emp.assignedBranches[0]?.name) || '';
-                                                            return {
-                                                                value: emp._id,
-                                                                label: `${emp.name}${emp.designation ? ` (${emp.designation})` : ''}${emp.employeeId ? ` - ID: ${emp.employeeId}` : ''}${bName ? ` - ${bName}` : ''}`
-                                                            };
-                                                        })
-                                                    }
+                                                    options={reportingOptions(basicForm.reportingTo, basicForm.secondaryReportingTo)}
                                                     value={basicForm.reportingTo || ''}
                                                     onChange={(val) => setBasicForm({ ...basicForm, reportingTo: val })}
                                                     placeholder="-- None (No Supervisor) --"
+                                                    noResultsText="No active employee found"
+                                                    inputClass="w-full px-3.5 py-3 bg-slate-50 border border-slate-200 rounded-xl text-sm font-semibold text-slate-800 focus:ring-2 focus:ring-primary-500/20 focus:border-primary-500 outline-none transition-all cursor-pointer"
+                                                />
+                                            </div>
+                                            <div>
+                                                <label className={labelClass}>Reporting To (Sub)</label>
+                                                <SearchableSelect
+                                                    options={reportingOptions(basicForm.secondaryReportingTo, basicForm.reportingTo)}
+                                                    value={basicForm.secondaryReportingTo || ''}
+                                                    onChange={(val) => setBasicForm({ ...basicForm, secondaryReportingTo: val })}
+                                                    placeholder="-- None --"
                                                     noResultsText="No active employee found"
                                                     inputClass="w-full px-3.5 py-3 bg-slate-50 border border-slate-200 rounded-xl text-sm font-semibold text-slate-800 focus:ring-2 focus:ring-primary-500/20 focus:border-primary-500 outline-none transition-all cursor-pointer"
                                                 />

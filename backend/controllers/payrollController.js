@@ -141,7 +141,8 @@ exports.getEmployees = async (req, res) => {
         const employees = await EmployeeProfile.find(query)
             .setOptions(queryOptions)
             .select(req.query.withPhotos === 'true' ? '' : '-photo')
-            .populate('reportingTo', 'name email designation employeeId branchId')
+            .populate({ path: 'reportingTo', select: 'name email designation employeeId branchId', options: { bypassBranch: true } })
+            .populate({ path: 'secondaryReportingTo', select: 'name email designation employeeId branchId', options: { bypassBranch: true } })
             .populate('branchId', 'name code branchPrefix')
             .populate('assignedBranches', 'name code branchPrefix')
             .populate('assignedTerritories', 'name code type')
@@ -156,7 +157,8 @@ exports.getEmployees = async (req, res) => {
 exports.getEmployee = async (req, res) => {
     try {
         const employee = await EmployeeProfile.findById(req.params.id)
-            .populate('reportingTo', 'name email designation employeeId branchId')
+            .populate({ path: 'reportingTo', select: 'name email designation employeeId branchId', options: { bypassBranch: true } })
+            .populate({ path: 'secondaryReportingTo', select: 'name email designation employeeId branchId', options: { bypassBranch: true } })
             .populate('branchId', 'name code branchPrefix')
             .populate('assignedBranches', 'name code branchPrefix')
             .populate('assignedTerritories', 'name code type')
@@ -291,6 +293,20 @@ const withoutPayrollFields = (req, data) => {
     return data;
 };
 
+// Reporting To (Main) and (Sub) are two different people, and neither is the employee. Fields the
+// request leaves out keep their saved value (`current`).
+const reportingError = (data, current = {}, selfId = null) => {
+    const main = data.reportingTo !== undefined ? data.reportingTo : current.reportingTo;
+    const sub = data.secondaryReportingTo !== undefined ? data.secondaryReportingTo : current.secondaryReportingTo;
+    if (selfId && [main, sub].some((id) => id && String(id) === String(selfId))) {
+        return 'An employee cannot report to themselves.';
+    }
+    if (main && sub && String(main) === String(sub)) {
+        return 'Reporting To (Main) and Reporting To (Sub) must be different people.';
+    }
+    return null;
+};
+
 exports.createEmployee = async (req, res) => {
     try {
         const employeeData = withoutPayrollFields(req, { ...req.body });
@@ -315,6 +331,13 @@ exports.createEmployee = async (req, res) => {
         // Clean up empty strings for ObjectId fields
         if (employeeData.reportingTo === '' || employeeData.reportingTo === null) {
             employeeData.reportingTo = null;
+        }
+        if (employeeData.secondaryReportingTo === '' || employeeData.secondaryReportingTo === null) {
+            employeeData.secondaryReportingTo = null;
+        }
+        const reportingProblem = reportingError(employeeData);
+        if (reportingProblem) {
+            return res.status(400).json({ message: reportingProblem });
         }
         if (employeeData.branchId === '' || employeeData.branchId === null) {
             employeeData.branchId = null;
@@ -370,7 +393,8 @@ exports.createEmployee = async (req, res) => {
         await writePayrollAudit(req, 'EMPLOYEE_CREATED', `Created employee profile for ${employee.name}`, employee._id, 'EmployeeProfile');
         
         const populatedEmployee = await EmployeeProfile.findById(employee._id)
-            .populate('reportingTo', 'name email designation')
+            .populate({ path: 'reportingTo', select: 'name email designation', options: { bypassBranch: true } })
+            .populate({ path: 'secondaryReportingTo', select: 'name email designation', options: { bypassBranch: true } })
             .populate('branchId', 'name code branchPrefix')
             .populate('assignedBranches', 'name code branchPrefix')
             .populate('assignedTerritories', 'name code type')
@@ -393,6 +417,9 @@ exports.updateEmployee = async (req, res) => {
         // Clean up empty strings for ObjectId fields
         if (updateData.reportingTo === '' || updateData.reportingTo === null) {
             updateData.reportingTo = null;
+        }
+        if (updateData.secondaryReportingTo === '' || updateData.secondaryReportingTo === null) {
+            updateData.secondaryReportingTo = null;
         }
         if (updateData.branchId === '' || updateData.branchId === null) {
             updateData.branchId = null;
@@ -421,7 +448,11 @@ exports.updateEmployee = async (req, res) => {
 
         // A changed email, or name / mobile, must not make this employee a copy of another one.
         // Unchanged values are not checked, so employees already sharing a mailbox still save.
-        const current = await EmployeeProfile.findById(req.params.id).select('companyId name email mobile branchId assignedBranches').lean();
+        const current = await EmployeeProfile.findById(req.params.id).select('companyId name email mobile branchId assignedBranches reportingTo secondaryReportingTo').lean();
+        const reportingProblem = reportingError(updateData, current || {}, req.params.id);
+        if (reportingProblem) {
+            return res.status(400).json({ message: reportingProblem });
+        }
         if (current) {
             const changed = {};
             if (updateData.email !== undefined && emailKey(updateData.email) !== emailKey(current.email)) {
@@ -464,7 +495,8 @@ exports.updateEmployee = async (req, res) => {
             { $set: updateData }, 
             { new: true }
         )
-        .populate('reportingTo', 'name email designation employeeId branchId')
+        .populate({ path: 'reportingTo', select: 'name email designation employeeId branchId', options: { bypassBranch: true } })
+        .populate({ path: 'secondaryReportingTo', select: 'name email designation employeeId branchId', options: { bypassBranch: true } })
         .populate('branchId', 'name code branchPrefix')
         .populate('assignedBranches', 'name code branchPrefix')
         .populate('assignedTerritories', 'name code type');
@@ -738,7 +770,8 @@ exports.transferEmployeeBranch = async (req, res) => {
         // The employee has left the branch being worked in, so read it without the branch filter.
         const updated = await EmployeeProfile.findById(employee._id)
             .setOptions({ bypassBranch: true })
-            .populate('reportingTo', 'name email designation')
+            .populate({ path: 'reportingTo', select: 'name email designation', options: { bypassBranch: true } })
+            .populate({ path: 'secondaryReportingTo', select: 'name email designation', options: { bypassBranch: true } })
             .populate('branchId', 'name code branchPrefix')
             .populate('assignedBranches', 'name code branchPrefix')
             .populate('assignedTerritories', 'name code type');
@@ -1759,10 +1792,15 @@ exports.updateReportingManager = async (req, res) => {
         }
 
         emp.reportingTo = reportingTo || null;
+        // Moving an employee under their Sub supervisor makes that person the Main one only.
+        if (emp.reportingTo && emp.secondaryReportingTo && String(emp.secondaryReportingTo) === String(emp.reportingTo)) {
+            emp.secondaryReportingTo = null;
+        }
         await emp.save();
 
         const populated = await EmployeeProfile.findById(id)
-            .populate('reportingTo', 'name email designation')
+            .populate({ path: 'reportingTo', select: 'name email designation', options: { bypassBranch: true } })
+            .populate({ path: 'secondaryReportingTo', select: 'name email designation', options: { bypassBranch: true } })
             .populate('branchId', 'name code branchPrefix')
             .populate('assignedBranches', 'name code branchPrefix')
             .lean();
@@ -1795,7 +1833,8 @@ exports.createVacantPosition = async (req, res) => {
         });
 
         const populated = await EmployeeProfile.findById(vacantEmp._id)
-            .populate('reportingTo', 'name email designation')
+            .populate({ path: 'reportingTo', select: 'name email designation', options: { bypassBranch: true } })
+            .populate({ path: 'secondaryReportingTo', select: 'name email designation', options: { bypassBranch: true } })
             .populate('branchId', 'name code branchPrefix')
             .populate('assignedBranches', 'name code branchPrefix')
             .lean();
