@@ -12,6 +12,8 @@ const canViewSerialTransfers = requirePermission('master_serial_transfer');
 router.use(protect, canViewSerialTransfers);
 
 router.get('/serials', serialTransferController.listSerials);
+// Serial No Transfer's customer picker: employees of every branch (a serial is given to their customer).
+router.get('/employee-customers', serialTransferController.searchEmployeeCustomers);
 router.get('/serials/export', serialTransferController.exportSerials);
 router.get('/serials/:assetId', serialTransferController.getSerial);
 router.put('/serials/:assetId/asset-no', serialTransferController.updateAssetNo);

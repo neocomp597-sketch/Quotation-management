@@ -103,6 +103,7 @@ const MENU_GROUPS = [
             { key: 'master_serials_view_details', label: 'Invoice Bulk Upload: View Details', description: 'Open the lifecycle details of an Invoice Bulk Upload entry' },
             { key: 'master_serials_edit', label: 'Invoice Bulk Upload: Edit Entry', description: 'Change a saved Invoice Bulk Upload entry' },
             { key: 'master_serial_transfer', label: 'Serial No Transfer', description: 'Serial number ownership history; Modify allows transfers and past entries' },
+            { key: 'mgr_asset_dashboard', label: 'MGR Asset Dashboard', description: 'Invoice Bulk Upload serial numbers counted per product under MGR 1-5' },
             { key: 'sales_approvals', label: 'Approvals Queue', description: 'Manage discount and high-value quotation approvals' },
             { key: 'sales_orders', label: 'Sales Orders', description: 'Sales order processing and status tracking' }
         ]
@@ -303,7 +304,7 @@ const ADMIN_DEFAULT_ACTION_KEYS = ['own_assets_manager', 'own_assets_mine', 'own
 
 // Sales has the Quotations module but not Invoice Bulk Upload or Serial No Transfer, which
 // it never had while they were under Master.
-const SALES_WITHHELD_KEYS = ['master_serials', 'master_serials_view_details', 'master_serials_edit', 'master_serial_transfer'];
+const SALES_WITHHELD_KEYS = ['master_serials', 'master_serials_view_details', 'master_serials_edit', 'master_serial_transfer', 'mgr_asset_dashboard'];
 
 const withKeysOff = (permissions, keys) => {
     keys.forEach((key) => { permissions[key] = false; });
@@ -373,6 +374,7 @@ const MODULE_ACTIONS = {
     master_serials_view_details: ['view'],
     master_serials_edit: ['view'],
     master_serial_transfer: ['view', 'modify'],
+    mgr_asset_dashboard: ['view'],
     inventory_dashboard: ['view'],
     inventory_items: ['view'],
     inventory_stock_in: ['view'],
@@ -435,7 +437,9 @@ const SPLIT_PERMISSION_SOURCES = {
     master_serial_transfer: 'master_serials',
     // Department and Designation Master followed Employees until 2026-11-17
     master_departments: 'payroll_employees',
-    master_designations: 'payroll_employees'
+    master_designations: 'payroll_employees',
+    // MGR Asset Dashboard (2026-11-30) counts Invoice Bulk Upload's serials: whoever sees those sees it
+    mgr_asset_dashboard: 'master_serials'
 };
 
 /** `saved` with the old switch's values copied to each split-out screen that has none of its own. */

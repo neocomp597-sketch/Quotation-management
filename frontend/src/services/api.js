@@ -522,6 +522,8 @@ export const bomService = {
 // Serial No Transfer: customer-wise ownership history of sold serial numbers.
 export const serialTransferService = {
   listSerials: (params = {}) => api.get("/serial-transfers/serials", { params }),
+  // Employees of every branch, each as their customer (Serial No Transfer's customer picker).
+  employeeCustomers: (params = {}) => api.get("/serial-transfers/employee-customers", { params, cache: false }),
   exportSerials: (params = {}) => api.get("/serial-transfers/serials/export", { params, responseType: "blob" }),
   getSerial: (assetId) => api.get(`/serial-transfers/serials/${assetId}`),
   updateAssetNo: (assetId, assetNo) => api.put(`/serial-transfers/serials/${assetId}/asset-no`, { assetNo }),
@@ -545,6 +547,11 @@ export const serialTransferService = {
   moveEmployeeAssetsHome: (employeeId) => api.post(`/serial-transfers/employees/${employeeId}/assets/move-home`, {}),
   employeeAssetLog: (employeeId, assetId) => api.get(`/serial-transfers/employees/${employeeId}/assets/${assetId}/log`, { cache: false }),
   getSerialBranchHistory: (assetId) => api.get(`/serial-transfers/branch-transfers/serials/${assetId}`),
+};
+
+// MGR Asset Dashboard: serial counts per product, each product with its MGR 1-5.
+export const assetDashboardService = {
+  mgrSummary: (params = {}) => api.get('/asset-dashboard/mgr', { params, cache: false }),
 };
 
 // Own Assets: company items held by the user (mine), their manager (manager) and their team (team).

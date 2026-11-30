@@ -98,6 +98,7 @@ export const MENU_PERMISSION_GROUPS = [
             { key: 'master_serials_view_details', label: 'Invoice Bulk Upload: View Details', description: 'Open the lifecycle details of an Invoice Bulk Upload entry', defaultRoute: '/serial-no-master' },
             { key: 'master_serials_edit', label: 'Invoice Bulk Upload: Edit Entry', description: 'Change a saved Invoice Bulk Upload entry', defaultRoute: '/serial-no-master' },
             { key: 'master_serial_transfer', label: 'Serial No Transfer', description: 'Serial number ownership history; Modify allows transfers and past entries', defaultRoute: '/serial-no-transfer' },
+            { key: 'mgr_asset_dashboard', label: 'MGR Asset Dashboard', description: 'Invoice Bulk Upload serial numbers counted per product under MGR 1-5', defaultRoute: '/mgr-asset-dashboard' },
             { key: 'sales_approvals', label: 'Approvals Queue', description: 'Manage discount and high-value quotation approvals', defaultRoute: '/sales/approvals' },
             { key: 'sales_orders', label: 'Sales Orders', description: 'Sales order processing and status tracking', defaultRoute: '/sales/orders' }
         ]

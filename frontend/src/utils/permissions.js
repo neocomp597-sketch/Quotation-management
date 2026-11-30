@@ -44,6 +44,8 @@ const SPLIT_PERMISSION_SOURCES = {
     // Department and Designation Master followed Employees until 2026-11-17
     master_departments: 'payroll_employees',
     master_designations: 'payroll_employees',
+    // MGR Asset Dashboard (2026-11-30) counts Invoice Bulk Upload's serials: whoever sees those sees it
+    mgr_asset_dashboard: 'master_serials',
 };
 
 /** `saved` with the old switch's values copied to each split-out screen that has none of its own. */

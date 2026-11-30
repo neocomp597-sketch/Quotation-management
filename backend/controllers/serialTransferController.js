@@ -500,6 +500,84 @@ exports.listSerials = async (req, res) => {
     }
 };
 
+/**
+ * GET /api/asset-dashboard/mgr?status=&branchIds=: MGR Asset Dashboard (Quotations, client
+ * 2026-11-30). The serials the Serial No List shows (same branch rule, MGR access and status
+ * filter) counted per product, each product with its MGR 1-5 from Product Master, so the screen
+ * groups the same counts under any level without asking again. A serial whose product is not
+ * linked is matched by product code, as the list does; one with no product at all is its own row
+ * with no MGR.
+ */
+exports.mgrAssetSummary = async (req, res) => {
+    try {
+        const query = {};
+        const status = assetStatusCondition(req.query.status);
+        if (status) query.status = status;
+        const [{ products: allowedProducts, mgrAccess }, scope] = await Promise.all([productScope(req, {}), listScope(req)]);
+        if (allowedProducts) query.productId = allowedProducts;
+
+        const rows = await Asset.aggregate([
+            { $match: Asset.find().cast(Asset, inScope(query, scope)) },
+            {
+                $group: {
+                    _id: { productId: '$productId', productCode: { $cond: [{ $ifNull: ['$productId', false] }, '', '$productCode'] } },
+                    count: { $sum: 1 },
+                    productName: { $first: '$productName' }
+                }
+            }
+        ]).option(scope.options);
+
+        const mgrPopulate = MGR_KEYS.map((key) => ({ path: key, select: 'code description', options: { bypassTenant: true } }));
+        const linkedIds = rows.map((row) => row._id.productId).filter(Boolean);
+        const unlinked = rows.filter((row) => !row._id.productId).map((row) => ({ productCode: row._id.productCode }));
+        const [linkedProducts, byCode] = await Promise.all([
+            linkedIds.length
+                ? Product.find({ _id: { $in: linkedIds } }).select(`productCode productName description ${MGR_KEYS.join(' ')}`)
+                    .setOptions({ bypassTenant: true }).populate(mgrPopulate).lean()
+                : [],
+            loadProductsByCode(unlinked, req.user.companyId, { withMgrs: true })
+        ]);
+        const productById = new Map(linkedProducts.map((product) => [String(product._id), product]));
+
+        const mgrs = new Map();
+        const items = new Map();
+        let total = 0;
+        rows.forEach((row) => {
+            total += row.count;
+            const product = row._id.productId
+                ? productById.get(String(row._id.productId))
+                : byCode.get(normalizeProductKey(row._id.productCode));
+            const key = product ? String(product._id) : `code:${normalizeProductKey(row._id.productCode) || String(row._id.productId || '')}`;
+            const item = items.get(key);
+            if (item) { item.count += row.count; return; }
+            const mgr = {};
+            MGR_KEYS.forEach((level) => {
+                const value = product?.[level];
+                if (!value?._id) { mgr[level] = null; return; }
+                mgr[level] = String(value._id);
+                mgrs.set(String(value._id), { _id: String(value._id), level, code: cleanText(value.code), description: cleanText(value.description) });
+            });
+            items.set(key, {
+                key,
+                productId: product?._id || null,
+                productCode: cleanText(product?.productCode) || cleanText(row._id.productCode),
+                productName: resolveProductDescription(product) || cleanText(row.productName) || cleanText(row._id.productCode) || 'No product',
+                count: row.count,
+                mgr
+            });
+        });
+
+        return res.json({
+            total,
+            products: [...items.values()].sort((a, b) => b.count - a.count || a.productName.localeCompare(b.productName, 'en', { sensitivity: 'base' })),
+            mgrs: [...mgrs.values()],
+            mgrAccess: await describeMgrAccess(mgrAccess)
+        });
+    } catch (error) {
+        return sendError(res, error, 'Failed to load the MGR asset counts');
+    }
+};
+
 // `access`: the user's MGR access condition (mgrAccessCondition); a serial outside it is not found.
 // `scope`: which branches it may be in (default the active branch; myBranchesScope for a serial
 // opened from a list showing several branches).
@@ -769,6 +847,73 @@ const recordNewHolder = async (asset, customer, { transferDate, sells = false, a
  * The form sends a requestId with each save; repeating a request returns the record it already
  * created instead of adding a second one.
  */
+/**
+ * The customer a serial may be given to (Transfer / Assign and Add Past Entry): one of the working
+ * branch's customers, or an employee's customer from any branch. Customer Master search shows only
+ * the working branch, so Head Office could not find a Nashik employee and gave their laptop to
+ * another record of the same name, which the employee's My Assets does not see (client,
+ * 2026-11-30); employees are found in every branch (searchEmployeeCustomers).
+ */
+const transferCustomerOf = async (customerId) => {
+    const customer = await Customer.findById(customerId).select(CUSTOMER_SELECT).lean()
+        || await Customer.findOne({ _id: customerId, employeeProfileId: { $ne: null } }).select(CUSTOMER_SELECT).setOptions(ANY_BRANCH).lean();
+    if (!customer) throw httpError(404, 'Customer not found in Customer Master.');
+    return customer;
+};
+
+/**
+ * GET /employee-customers?search=: employees of every branch whose name, Employee ID, external
+ * code or email has the text, each as their customer in Customer Master with `employee` (name,
+ * codes, status, home branch), for Serial No Transfer's customer picker. Vacant positions and
+ * employees without a customer (the employee sync gives every person one) are left out.
+ */
+exports.searchEmployeeCustomers = async (req, res) => {
+    try {
+        const search = cleanText(req.query.search);
+        if (search.length < 2) return res.json({ data: [] });
+        const pattern = new RegExp(escapeRegex(search), 'i');
+        const EmployeeProfile = require('../models/EmployeeProfile');
+        const employees = await EmployeeProfile.find({
+            companyId: req.user.companyId,
+            isVacant: { $ne: true },
+            status: { $ne: 'Vacant' },
+            $or: [{ name: pattern }, { employeeId: pattern }, { externalEmployeeCode: pattern }, { email: pattern }]
+        })
+            .select('name employeeId externalEmployeeCode email status branchId')
+            .setOptions(ANY_BRANCH)
+            .populate(branchPopulate)
+            .sort({ name: 1 })
+            .limit(25)
+            .lean();
+        if (!employees.length) return res.json({ data: [] });
+        const customers = await Customer.find({ companyId: req.user.companyId, employeeProfileId: { $in: employees.map((employee) => employee._id) } })
+            .select(`${CUSTOMER_SELECT} contactPerson email`)
+            .setOptions(ANY_BRANCH)
+            .lean();
+        const customerOf = new Map(customers.map((customer) => [String(customer.employeeProfileId), customer]));
+        const data = employees
+            .filter((employee) => customerOf.has(String(employee._id)))
+            // Working employees first
+            .sort((a, b) => Number((a.status || 'Active') !== 'Active') - Number((b.status || 'Active') !== 'Active'))
+            .slice(0, 10)
+            .map((employee) => ({
+                ...customerOf.get(String(employee._id)),
+                employee: {
+                    _id: employee._id,
+                    name: employee.name,
+                    employeeId: employee.employeeId || '',
+                    externalCode: employee.externalEmployeeCode || '',
+                    email: employee.email || '',
+                    status: employee.status || 'Active',
+                    branchName: branchLabel(employee.branchId)
+                }
+            }));
+        return res.json({ data });
+    } catch (error) {
+        return sendError(res, error, 'Failed to search the employees');
+    }
+};
+
 exports.transferSerial = async (req, res) => {
     const { assetId } = req.params;
     const requestId = cleanText(req.body.requestId).slice(0, 100) || undefined;
@@ -797,8 +942,7 @@ exports.transferSerial = async (req, res) => {
         if (sells && !SELLABLE_STATUSES.includes(statusOf(asset))) {
             throw httpError(400, `${asset.serialNumber} is ${statusOf(asset)}. Only an allocated or in-stock serial number can be sold by a transfer; use Assign, or re-sell a returned serial with Add Single Entry in Invoice Bulk Upload.`);
         }
-        const customer = await Customer.findById(customerId).select(CUSTOMER_SELECT).lean();
-        if (!customer) throw httpError(404, 'Customer not found in Customer Master.');
+        const customer = await transferCustomerOf(customerId);
         const user = { createdBy: req.user?.id || null, createdByName: req.user?.name || '' };
 
         session = await mongoose.startSession();
@@ -848,8 +992,7 @@ exports.addPastEntry = async (req, res) => {
         }
 
         const asset = await loadTransferSerial(assetId, access, scope);
-        const customer = await Customer.findById(req.body.customerId).select(CUSTOMER_SELECT).lean();
-        if (!customer) throw httpError(404, 'Customer not found in Customer Master.');
+        const customer = await transferCustomerOf(req.body.customerId);
         const user = { createdBy: req.user?.id || null, createdByName: req.user?.name || '' };
 
         session = await mongoose.startSession();

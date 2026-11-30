@@ -307,6 +307,7 @@ const Sidebar = ({ isOpen, toggleSidebar }) => {
                 { key: 'master_serials', name: 'Invoice Bulk Upload', icon: <MdTag size={18} />, path: '/serial-no-master' },
                 // Sorted as if named after Invoice Bulk Upload so it sits directly below it.
                 { key: 'master_serial_transfer', name: 'Serial No Transfer', sortName: 'Invoice Bulk Upload 2', icon: <MdSwapHoriz size={18} />, path: '/serial-no-transfer' },
+                { key: 'mgr_asset_dashboard', name: 'MGR Asset Dashboard', icon: <MdDashboard size={18} />, path: '/mgr-asset-dashboard' },
                 { key: 'sales_approvals', name: 'Approvals', icon: <MdLock size={18} />, path: '/sales/approvals' },
                 { key: 'sales_orders', name: 'Orders', icon: <MdShoppingCart size={18} />, path: '/sales/orders' },
                 // Own Assets (client, 2026-11-28: in Quotations); its switches stay their own group in Authorization.

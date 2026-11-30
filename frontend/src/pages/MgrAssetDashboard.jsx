@@ -1,0 +1,257 @@
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
+import { MdExpandLess, MdExpandMore, MdRefresh, MdSearch, MdUnfoldLess, MdUnfoldMore } from 'react-icons/md';
+import { assetDashboardService } from '../services/api';
+import { useAuth } from '../context/AuthContext';
+import MgrAccessNotice from '../components/MgrAccessNotice';
+
+/**
+ * MGR Asset Dashboard (Quotations, client 2026-11-30): the Invoice Bulk Upload serial numbers of the
+ * working branch, counted per product. MGR1 to MGR5 are the five levels of Product Master; choosing
+ * one lists its values (e.g. the MGR1 "IT"), each with the products under it and the count of each
+ * product. The server sends the counts once with every product's MGR 1-5 (serialTransferController
+ * mgrAssetSummary), so switching level needs no new request.
+ */
+const LEVELS = ['mgr1', 'mgr2', 'mgr3', 'mgr4', 'mgr5'];
+const levelLabel = (level) => level.toUpperCase();
+
+const STATUSES = [
+    { value: '', label: 'All statuses' },
+    { value: 'IN_STOCK', label: 'In Stock' },
+    { value: 'ALLOCATED', label: 'Allocated' },
+    { value: 'SOLD', label: 'Sold' },
+    { value: 'RETURN', label: 'Returned' },
+    { value: 'SCRAPPED', label: 'Scrapped' },
+];
+
+const NONE = 'none';
+const formatCount = (value) => Number(value || 0).toLocaleString('en-IN');
+const mgrName = (mgr) => (mgr ? [mgr.code, mgr.description && mgr.description !== mgr.code ? mgr.description : ''].filter(Boolean).join(' - ') : '');
+const errorText = (err, fallback) => err.response?.data?.message || fallback;
+
+// The values of one level, each with its products and their total; products without a value last.
+const groupsOf = (products, level, mgrById) => {
+    const groups = new Map();
+    products.forEach((product) => {
+        const id = product.mgr?.[level] || NONE;
+        if (!groups.has(id)) {
+            const mgr = id === NONE ? null : mgrById.get(id);
+            groups.set(id, { key: id, name: mgr ? mgrName(mgr) : `No ${levelLabel(level)} in Product Master`, assigned: Boolean(mgr), count: 0, products: [] });
+        }
+        const group = groups.get(id);
+        group.count += product.count;
+        group.products.push(product);
+    });
+    return [...groups.values()].sort((a, b) => Number(b.assigned) - Number(a.assigned)
+        || b.count - a.count
+        || a.name.localeCompare(b.name, 'en', { sensitivity: 'base' }));
+};
+
+const CountPill = ({ value, strong = false }) => (
+    <span className={`shrink-0 min-w-[3rem] rounded-full px-3 py-0.5 text-center text-sm font-black tabular-nums ${strong ? 'bg-primary-600 text-white' : 'bg-primary-50 text-primary-700'}`}>
+        {formatCount(value)}
+    </span>
+);
+
+const MgrAssetDashboard = () => {
+    const { activeBranch } = useAuth();
+    const [params, setParams] = useSearchParams();
+    const level = LEVELS.includes(params.get('level')) ? params.get('level') : 'mgr1';
+    const [status, setStatus] = useState('');
+    const [search, setSearch] = useState('');
+    const [result, setResult] = useState(null);
+    const [loading, setLoading] = useState(true);
+    const [error, setError] = useState('');
+    // Groups the user closed, per level (every group starts open, showing its products).
+    const [closed, setClosed] = useState({});
+
+    const load = useCallback(async () => {
+        setLoading(true);
+        setError('');
+        try {
+            const res = await assetDashboardService.mgrSummary({ status: status || undefined });
+            setResult(res.data || null);
+        } catch (err) {
+            setResult(null);
+            setError(errorText(err, 'Could not load the asset counts'));
+        } finally {
+            setLoading(false);
+        }
+    }, [status]);
+
+    useEffect(() => { load(); }, [load]);
+
+    const products = useMemo(() => result?.products || [], [result]);
+    const mgrById = useMemo(() => new Map((result?.mgrs || []).map((mgr) => [mgr._id, mgr])), [result]);
+
+    // Tab cards: how many values each level has and how many serials carry one of them.
+    const levelTotals = useMemo(() => Object.fromEntries(LEVELS.map((key) => {
+        const assigned = groupsOf(products, key, mgrById).filter((group) => group.assigned);
+        return [key, { groups: assigned.length, assets: assigned.reduce((sum, group) => sum + group.count, 0) }];
+    })), [products, mgrById]);
+
+    const groups = useMemo(() => {
+        const text = search.trim().toLowerCase();
+        const all = groupsOf(products, level, mgrById);
+        if (!text) return all;
+        return all
+            .map((group) => {
+                if (group.name.toLowerCase().includes(text)) return group;
+                const matching = group.products.filter((product) => [product.productName, product.productCode].some((value) => String(value || '').toLowerCase().includes(text)));
+                return matching.length ? { ...group, products: matching, count: matching.reduce((sum, product) => sum + product.count, 0) } : null;
+            })
+            .filter(Boolean);
+    }, [products, level, mgrById, search]);
+
+    const closedHere = closed[level] || {};
+    const isOpen = (group) => !closedHere[group.key];
+    const toggle = (group) => setClosed((all) => ({ ...all, [level]: { ...(all[level] || {}), [group.key]: isOpen(group) } }));
+    const allOpen = groups.every(isOpen);
+    const setAll = (open) => setClosed((all) => ({ ...all, [level]: open ? {} : Object.fromEntries(groups.map((group) => [group.key, true])) }));
+    const chooseLevel = (key) => setParams((current) => {
+        const next = new URLSearchParams(current);
+        next.set('level', key);
+        return next;
+    }, { replace: true });
+
+    const shownTotal = groups.reduce((sum, group) => sum + group.count, 0);
+    const branchName = activeBranch?.name || activeBranch?.code || '';
+
+    return (
+        <div className="space-y-6">
+            <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
+                <div className="min-w-0">
+                    <h1 className="text-2xl sm:text-3xl font-black text-slate-900 tracking-tight">MGR Asset Dashboard</h1>
+                    <p className="mt-1 text-sm text-slate-500">
+                        Invoice Bulk Upload serial numbers{branchName ? <> of <span className="font-bold text-slate-700">{branchName}</span></> : ''}, counted per product under the MGR that Product Master gives it.
+                    </p>
+                </div>
+                <div className="flex items-center gap-2 shrink-0">
+                    <select
+                        value={status}
+                        onChange={(e) => setStatus(e.target.value)}
+                        aria-label="Status"
+                        className="px-3 py-3 rounded-2xl border border-slate-200 bg-white text-xs font-bold text-slate-700 outline-none focus:ring-2 focus:ring-primary-500/20 focus:border-primary-500"
+                    >
+                        {STATUSES.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}
+                    </select>
+                    <button type="button" onClick={load} disabled={loading} className="inline-flex items-center gap-2 px-4 py-3 rounded-2xl border border-slate-200 bg-white text-slate-600 font-black uppercase text-[10px] tracking-widest hover:bg-slate-50 disabled:opacity-60" title="Reload">
+                        <MdRefresh size={16} /> Reload
+                    </button>
+                </div>
+            </div>
+
+            <MgrAccessNotice mgrAccess={result?.mgrAccess} noun="serial numbers" />
+
+            <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3" role="tablist" aria-label="MGR level">
+                {LEVELS.map((key) => {
+                    const active = key === level;
+                    const totals = levelTotals[key];
+                    return (
+                        <button
+                            key={key}
+                            type="button"
+                            role="tab"
+                            aria-selected={active}
+                            onClick={() => chooseLevel(key)}
+                            className={`rounded-2xl border p-4 text-left transition-colors ${active ? 'border-primary-500 bg-primary-50 ring-2 ring-primary-500/20' : 'border-slate-200 bg-white hover:border-primary-300'}`}
+                        >
+                            <span className={`block text-lg font-black ${active ? 'text-primary-700' : 'text-slate-900'}`}>{levelLabel(key)}</span>
+                            <span className="block text-xs font-semibold text-slate-500">
+                                {loading && !result ? '...' : `${formatCount(totals.groups)} ${totals.groups === 1 ? 'group' : 'groups'} · ${formatCount(totals.assets)} assets`}
+                            </span>
+                        </button>
+                    );
+                })}
+            </div>
+
+            <div className="bg-white rounded-[2rem] shadow-sm border border-slate-100 overflow-hidden">
+                <div className="p-4 sm:p-6 space-y-4">
+                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                        <h2 className="text-lg font-black text-slate-900">{levelLabel(level)} – Products</h2>
+                        <div className="flex items-center gap-2">
+                            <div className="relative flex-1 sm:w-72">
+                                <MdSearch className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" size={18} />
+                                <input
+                                    type="text"
+                                    value={search}
+                                    onChange={(e) => setSearch(e.target.value)}
+                                    placeholder={`Search ${levelLabel(level)} or product...`}
+                                    className="w-full pl-9 pr-3 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-sm font-semibold outline-none focus:ring-2 focus:ring-primary-500/20 focus:border-primary-500"
+                                />
+                            </div>
+                            {groups.length > 0 && (
+                                <button
+                                    type="button"
+                                    onClick={() => setAll(!allOpen)}
+                                    className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-slate-200 bg-white text-slate-500 hover:border-primary-400 hover:text-primary-600"
+                                    title={allOpen ? 'Collapse all' : 'Expand all'}
+                                    aria-label={allOpen ? 'Collapse all' : 'Expand all'}
+                                >
+                                    {allOpen ? <MdUnfoldLess size={18} /> : <MdUnfoldMore size={18} />}
+                                </button>
+                            )}
+                        </div>
+                    </div>
+
+                    {error && <p className="rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-xs font-semibold text-rose-700">{error}</p>}
+                    {loading && <p className="text-sm text-slate-400">Loading...</p>}
+
+                    {!loading && !error && groups.length === 0 && (
+                        <p className="p-10 text-center text-sm text-slate-500">
+                            {products.length ? 'Nothing matches this search.' : `No serial numbers${branchName ? ` in ${branchName}` : ''}${status ? ' with this status' : ''}.`}
+                        </p>
+                    )}
+
+                    {!loading && !error && groups.length > 0 && (
+                        <div className="space-y-3">
+                            {groups.map((group) => {
+                                const open = isOpen(group);
+                                return (
+                                    <div key={group.key} className="rounded-2xl border border-slate-100 overflow-hidden">
+                                        <button
+                                            type="button"
+                                            onClick={() => toggle(group)}
+                                            aria-expanded={open}
+                                            className={`flex w-full items-center justify-between gap-3 px-4 py-3 text-left ${group.assigned ? 'bg-slate-50/80 hover:bg-slate-100/80' : 'bg-amber-50/60 hover:bg-amber-50'}`}
+                                        >
+                                            <span className="flex min-w-0 items-center gap-2">
+                                                {open ? <MdExpandLess className="shrink-0 text-slate-400" size={20} /> : <MdExpandMore className="shrink-0 text-slate-400" size={20} />}
+                                                <span className={`text-sm font-black break-words ${group.assigned ? 'text-slate-900' : 'text-amber-800'}`}>{group.name}</span>
+                                                <span className="shrink-0 text-[11px] font-semibold text-slate-400">
+                                                    {group.products.length} {group.products.length === 1 ? 'product' : 'products'}
+                                                </span>
+                                            </span>
+                                            <CountPill value={group.count} strong />
+                                        </button>
+                                        {open && (
+                                            <ul className="divide-y divide-slate-100">
+                                                {group.products.map((product) => (
+                                                    <li key={product.key} className="flex items-center justify-between gap-3 px-4 py-2.5 pl-11">
+                                                        <span className="min-w-0">
+                                                            <span className="block text-sm font-semibold text-slate-800 break-words">{product.productName}</span>
+                                                            {product.productCode && product.productCode !== product.productName && (
+                                                                <span className="block text-[11px] font-mono text-slate-400">{product.productCode}</span>
+                                                            )}
+                                                        </span>
+                                                        <CountPill value={product.count} />
+                                                    </li>
+                                                ))}
+                                            </ul>
+                                        )}
+                                    </div>
+                                );
+                            })}
+                            <div className="flex items-center justify-between border-t-2 border-slate-100 px-4 pt-3">
+                                <span className="text-sm font-black text-slate-900">Total{search.trim() ? ' (search)' : ''}</span>
+                                <span className="text-sm font-black text-slate-900 tabular-nums">{formatCount(shownTotal)}</span>
+                            </div>
+                        </div>
+                    )}
+                </div>
+            </div>
+        </div>
+    );
+};
+
+export default MgrAssetDashboard;

@@ -51,6 +51,7 @@ const searchablePages = [
     { label: 'Branch Master', path: '/branches', keywords: ['branch', 'office', 'branches', 'branch master'] },
     { label: 'Invoice Bulk Upload', path: '/serial-no-master', permissionKey: 'master_serials', keywords: ['invoice bulk upload', 'serial number', 'assets', 'stock serials'] },
     { label: 'Serial No Transfer', path: '/serial-no-transfer', permissionKey: 'master_serial_transfer', keywords: ['serial no transfer', 'serial transfer', 'ownership history', 'transfer history'] },
+    { label: 'MGR Asset Dashboard', path: '/mgr-asset-dashboard', permissionKey: 'mgr_asset_dashboard', keywords: ['mgr dashboard', 'asset count', 'mgr asset', 'product count'] },
     { label: 'Settings', path: '/settings', permissionKey: 'settings_profile', keywords: ['profile'] },
     { label: 'Org Chart & My Team', path: '/settings?tab=org-chart', permissionKey: 'payroll_org_chart', keywords: ['org chart', 'my team', 'team', 'hierarchy', 'tree'] },
     { label: 'Authorization', path: '/admin/authorization', permissionKey: 'admin_authorization', keywords: ['permissions', 'roles'] },

@@ -71,6 +71,19 @@ const todayInput = () => {
 };
 const customerTitle = (customer) => customer?.companyName || customer?.customerName || '';
 
+// An employee in the customer picker (any branch): their codes, home branch, status and email.
+const employeeDetails = (employee) => [
+    employee.externalCode || employee.employeeId,
+    employee.branchName,
+    employee.status && employee.status !== 'Active' ? employee.status : '',
+    employee.email,
+];
+const EmployeeTag = ({ employee }) => (
+    <span className="ml-2 inline-block rounded-full border border-primary-200 bg-primary-50 px-2 py-0.5 align-middle text-[10px] font-black uppercase tracking-wider text-primary-700">
+        Employee{employee.branchName ? ` · ${employee.branchName}` : ''}
+    </span>
+);
+
 // Field look without a width; inputs take the full width, filter dropdowns only their content's.
 const fieldClass = 'px-4 py-3 bg-white border border-slate-200 rounded-2xl focus:ring-4 focus:ring-primary-500/10 focus:border-primary-500 outline-none text-sm font-medium';
 const inputClass = `w-full ${fieldClass}`;
@@ -1622,15 +1635,25 @@ const TransferForm = ({ mode = 'transfer', data, currentSince, onCancel, onSaved
     const [saveError, setSaveError] = useState('');
     const [requestId] = useState(newRequestId);
 
+    // Customer Master shows the working branch's customers only; employees come from every branch
+    // (a Nashik employee given a laptop from Head Office), listed first, each as their customer.
     useEffect(() => {
         if (!debouncedQuery) return undefined;
         let cancelled = false;
-        customerService.getAll({ search: debouncedQuery, limit: 10 })
-            .then((res) => {
-                const payload = res.data;
-                if (!cancelled) setMatches({ key: debouncedQuery, rows: Array.isArray(payload) ? payload : payload?.data || [] });
-            })
-            .catch(() => { if (!cancelled) setMatches({ key: debouncedQuery, rows: [] }); });
+        const rowsOf = (result) => {
+            if (result.status !== 'fulfilled') return [];
+            const payload = result.value.data;
+            return Array.isArray(payload) ? payload : payload?.data || [];
+        };
+        Promise.allSettled([
+            serialTransferService.employeeCustomers({ search: debouncedQuery }),
+            customerService.getAll({ search: debouncedQuery, limit: 10 }),
+        ]).then(([employees, customers]) => {
+            if (cancelled) return;
+            const staff = rowsOf(employees);
+            const listed = new Set(staff.map((row) => String(row._id)));
+            setMatches({ key: debouncedQuery, rows: [...staff, ...rowsOf(customers).filter((row) => !listed.has(String(row._id)))] });
+        });
         return () => { cancelled = true; };
     }, [debouncedQuery]);
 
@@ -1709,9 +1732,9 @@ const TransferForm = ({ mode = 'transfer', data, currentSince, onCancel, onSaved
                             <div className="flex items-center gap-3">
                                 <MdCheckCircle className="text-emerald-500" size={20} />
                                 <div>
-                                    <p className="text-sm font-black text-slate-800">{customerTitle(customer)}</p>
+                                    <p className="text-sm font-black text-slate-800">{customerTitle(customer)}{customer.employee && <EmployeeTag employee={customer.employee} />}</p>
                                     <p className="text-xs text-slate-500">
-                                        {[customer.externalCode, customer.mobile, customer.billingAddress?.city].filter(Boolean).join(' · ')}
+                                        {(customer.employee ? employeeDetails(customer.employee) : [customer.externalCode, customer.mobile, customer.billingAddress?.city]).filter(Boolean).join(' · ')}
                                     </p>
                                 </div>
                             </div>
@@ -1740,7 +1763,7 @@ const TransferForm = ({ mode = 'transfer', data, currentSince, onCancel, onSaved
                                         autoFocus
                                         value={query}
                                         onChange={(e) => setQuery(e.target.value)}
-                                        placeholder="Search Customer Master by name, code, mobile or GSTIN"
+                                        placeholder="Search customers by name, code, mobile or GSTIN, or employees of any branch"
                                         className={`${inputClass} pl-11`}
                                     />
                                     {debouncedQuery && (
@@ -1757,9 +1780,12 @@ const TransferForm = ({ mode = 'transfer', data, currentSince, onCancel, onSaved
                                                             onClick={() => setCustomer(c)}
                                                             className="w-full px-4 py-3 text-left hover:bg-slate-50 disabled:opacity-50 disabled:cursor-not-allowed"
                                                         >
-                                                            <span className="block text-sm font-bold text-slate-800">{customerTitle(c)}{isCurrent ? ' (current customer)' : ''}</span>
+                                                            <span className="block text-sm font-bold text-slate-800">
+                                                                {c.employee ? c.employee.name : customerTitle(c)}{isCurrent ? ' (current customer)' : ''}
+                                                                {c.employee && <EmployeeTag employee={c.employee} />}
+                                                            </span>
                                                             <span className="block text-xs text-slate-500">
-                                                                {[c.externalCode, contactPersonOf(c), c.mobile, c.gstin, c.billingAddress?.city].filter(Boolean).join(' · ')}
+                                                                {(c.employee ? employeeDetails(c.employee) : [c.externalCode, contactPersonOf(c), c.mobile, c.gstin, c.billingAddress?.city]).filter(Boolean).join(' · ')}
                                                             </span>
                                                         </button>
                                                     </li>

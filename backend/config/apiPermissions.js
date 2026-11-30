@@ -218,6 +218,9 @@ const API_PERMISSION_RULES = [
         }
     },
 
+    // MGR Asset Dashboard: View only (controllers/serialTransferController.js mgrAssetSummary)
+    { prefix: '/api/asset-dashboard', key: 'mgr_asset_dashboard' },
+
     // ── Own Assets ────────────────────────────────────────────────────────
     // Searching items to add belongs to Add (Create); Edit (Asset No, hand over) is Modify and
     // Take back is Delete (controllers/ownAssetController.js).
