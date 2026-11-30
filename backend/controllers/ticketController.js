@@ -63,13 +63,39 @@ const applyComplaintFields = async (ticketBody, companyId, existing = null) => {
     return null;
 };
 
+// SLA hours of the standard priority tiers (the same as CSM Config's standard set). A priority of
+// any other name gets Medium's.
+const STANDARD_PRIORITIES = {
+    low: { responseSlaHours: 24, resolutionSlaHours: 72, color: '#64748b' },
+    medium: { responseSlaHours: 8, resolutionSlaHours: 48, color: '#3b82f6' },
+    high: { responseSlaHours: 4, resolutionSlaHours: 24, color: '#f59e0b' },
+    critical: { responseSlaHours: 1, resolutionSlaHours: 4, color: '#ef4444' }
+};
+
+/** The company's priority of this name (any case), added with the standard SLA hours if missing. */
+const findOrCreatePriority = async (companyId, rawName) => {
+    const name = String(rawName).trim();
+    const pattern = new RegExp(`^${name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`, 'i');
+    const existing = await Priority.findOne({ name: pattern, companyId });
+    if (existing) return existing;
+    const standard = STANDARD_PRIORITIES[name.toLowerCase()] || STANDARD_PRIORITIES.medium;
+    return Priority.create({ name, companyId, ...standard });
+};
+
 exports.createTicket = async (req, res) => {
     try {
         const companyId = req.user?.companyId;
         const ticketNo = await generateTicketNumber(companyId);
 
-        // Fetch SLA times from priority
-        const priority = await Priority.findOne({ _id: req.body.priorityId, companyId });
+        // Fetch SLA times from priority. The manual register sends the priority by name when the
+        // company has no priority of that name yet (a new company has none): it is added with the
+        // ticket, with the standard SLA hours of that tier.
+        let priority = null;
+        if (req.body.priorityId && mongoose.Types.ObjectId.isValid(req.body.priorityId)) {
+            priority = await Priority.findOne({ _id: req.body.priorityId, companyId });
+        } else if (String(req.body.priorityName || '').trim()) {
+            priority = await findOrCreatePriority(companyId, req.body.priorityName);
+        }
         if (!priority) {
             return res.status(400).json({ message: 'Invalid priority selected' });
         }
@@ -77,7 +103,8 @@ exports.createTicket = async (req, res) => {
         const now = new Date();
         const responseDue = new Date(now.getTime() + priority.responseSlaHours * 60 * 60 * 1000);
         const resolutionDue = new Date(now.getTime() + priority.resolutionSlaHours * 60 * 60 * 1000);
-        const ticketBody = { ...req.body };
+        const ticketBody = { ...req.body, priorityId: priority._id };
+        delete ticketBody.priorityName;
         if (ticketBody.status === 'Closed') return res.status(403).json(CLOSE_VIA_SERVICE_VISIT);
 
         // ── Requirement: Prevent Duplicate Ticket Creation for Same Product Serial No. ──

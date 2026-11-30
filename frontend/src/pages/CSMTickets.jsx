@@ -1410,17 +1410,11 @@ const CSMTickets = () => {
             const matchedCat = categories.find(c => c.name.toLowerCase() === selectedCatName.toLowerCase());
             const categoryId = matchedCat?._id || undefined;
 
-            // 3. Resolve Priority
-            let priorityId = '';
-            const selectedPriName = manualFormData.priority;
-            const matchedPri = priorities.find(p => p.name.toLowerCase() === selectedPriName.toLowerCase());
-            if (matchedPri) {
-                priorityId = matchedPri._id;
-            } else {
-                const newPriRes = await csmService.createPriority({ name: selectedPriName });
-                priorityId = newPriRes.data._id;
-                setPriorities(prev => [...prev, newPriRes.data]);
-            }
+            // 3. Resolve Priority (a missing one is created by the server with the ticket, with the
+            // standard SLA hours of that tier)
+            const selectedPriName = (manualFormData.priority || '').trim();
+            const matchedPri = priorities.find(p => (p.name || '').toLowerCase() === selectedPriName.toLowerCase());
+            const priorityId = matchedPri?._id || undefined;
 
             // 4. Resolve Type (a missing one is created by the server with the ticket)
             const selectedTypeName = manualFormData.type;
@@ -1475,6 +1469,7 @@ const CSMTickets = () => {
                 pincode: manualFormData.pincode,
                 source: manualFormData.source,
                 priorityId,
+                priorityName: priorityId ? undefined : selectedPriName,
                 categoryId,
                 categoryName: categoryId ? undefined : selectedCatName,
                 typeId,
@@ -1512,6 +1507,10 @@ const CSMTickets = () => {
             navigate({ pathname: '/csm/tickets', search: searchParams.toString() });
             fetchTickets();
             fetchTicketCustomers();
+            // The server added the priority with this ticket; list it in the pickers too.
+            if (!priorityId) {
+                csmService.getPriorities().then(res => setPriorities(res.data || [])).catch(() => {});
+            }
             
             // Reset form
             setManualFormData({
