@@ -17,7 +17,7 @@ const DEFAULT_FALLBACK_PLANS = [
                 tierName: 'FOUNDATION',
                 subtitle: 'For companies that are just getting started with automation',
                 buttonText: 'Free Trial',
-                buttonLink: '/register',
+                buttonLink: '/login',
                 featuresHeader: 'Essential Automation Features',
                 badge: '',
                 categories: [
@@ -52,7 +52,7 @@ const DEFAULT_FALLBACK_PLANS = [
                 tierName: 'STRENGTH',
                 subtitle: 'Scaling with advanced automation & employee engagement',
                 buttonText: 'Free Trial',
-                buttonLink: '/register',
+                buttonLink: '/login',
                 featuresHeader: 'All Foundation Features+',
                 badge: 'Popular',
                 categories: [
@@ -84,7 +84,7 @@ const DEFAULT_FALLBACK_PLANS = [
                 tierName: 'GROWTH',
                 subtitle: 'With in-built performance management capabilities and business reviews',
                 buttonText: 'Free Trial',
-                buttonLink: '/register',
+                buttonLink: '/login',
                 featuresHeader: 'All Strength Features+',
                 badge: 'Enterprise',
                 categories: [
@@ -127,7 +127,7 @@ const DEFAULT_FALLBACK_PLANS = [
                 tierName: 'FOUNDATION',
                 subtitle: 'Essential Applicant Tracking System for growing teams',
                 buttonText: 'Free Trial',
-                buttonLink: '/register',
+                buttonLink: '/login',
                 featuresHeader: 'Essential Hiring Features',
                 badge: '',
                 categories: [
@@ -145,7 +145,7 @@ const DEFAULT_FALLBACK_PLANS = [
                 tierName: 'STRENGTH',
                 subtitle: 'Full-suite recruitment automation & candidate experience',
                 buttonText: 'Free Trial',
-                buttonLink: '/register',
+                buttonLink: '/login',
                 featuresHeader: 'All Foundation Features+',
                 badge: 'Popular',
                 categories: [
@@ -163,7 +163,7 @@ const DEFAULT_FALLBACK_PLANS = [
                 tierName: 'GROWTH',
                 subtitle: 'High-volume hiring & AI talent acquisition suite',
                 buttonText: 'Free Trial',
-                buttonLink: '/register',
+                buttonLink: '/login',
                 featuresHeader: 'All Strength Features+',
                 badge: 'Enterprise',
                 categories: [
@@ -188,7 +188,7 @@ const DEFAULT_FALLBACK_PLANS = [
                 tierName: 'FOUNDATION',
                 subtitle: 'Track project hours and employee time allocation',
                 buttonText: 'Free Trial',
-                buttonLink: '/register',
+                buttonLink: '/login',
                 featuresHeader: 'Essential PSA Features',
                 badge: '',
                 categories: [
@@ -205,7 +205,7 @@ const DEFAULT_FALLBACK_PLANS = [
                 tierName: 'STRENGTH',
                 subtitle: 'Resource utilization and project profitability management',
                 buttonText: 'Free Trial',
-                buttonLink: '/register',
+                buttonLink: '/login',
                 featuresHeader: 'All Foundation Features+',
                 badge: 'Popular',
                 categories: [
@@ -222,7 +222,7 @@ const DEFAULT_FALLBACK_PLANS = [
                 tierName: 'GROWTH',
                 subtitle: 'Enterprise PSA with real-time financial margin tracking',
                 buttonText: 'Free Trial',
-                buttonLink: '/register',
+                buttonLink: '/login',
                 featuresHeader: 'All Strength Features+',
                 badge: 'Enterprise',
                 categories: [
@@ -336,7 +336,7 @@ const LandingPlanManager = () => {
                     tierName: 'FOUNDATION',
                     subtitle: 'For companies that are just getting started',
                     buttonText: 'Free Trial',
-                    buttonLink: '/register',
+                    buttonLink: '/login',
                     featuresHeader: 'Essential Features',
                     badge: '',
                     categories: [
@@ -353,7 +353,7 @@ const LandingPlanManager = () => {
                     tierName: 'STRENGTH',
                     subtitle: 'Scaling with advanced features',
                     buttonText: 'Free Trial',
-                    buttonLink: '/register',
+                    buttonLink: '/login',
                     featuresHeader: 'All Foundation Features+',
                     badge: 'Popular',
                     categories: [
@@ -369,7 +369,7 @@ const LandingPlanManager = () => {
                     tierName: 'GROWTH',
                     subtitle: 'Full enterprise capabilities',
                     buttonText: 'Free Trial',
-                    buttonLink: '/register',
+                    buttonLink: '/login',
                     featuresHeader: 'All Strength Features+',
                     badge: 'Enterprise',
                     categories: [

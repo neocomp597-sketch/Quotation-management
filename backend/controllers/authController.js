@@ -354,45 +354,12 @@ const issueSession = async (user, res, req, deviceId = getDeviceId(req)) => {
     return { accessToken, deviceId, user: await buildSessionUser(user) };
 };
 
-exports.register = async (req, res) => {
-    let newCompany = null;
-
-    try {
-        const { name, email, password, companyName } = req.body;
-        const normalizedEmail = email ? String(email).trim().toLowerCase() : '';
-
-        const existingUser = await User.findOne({ email: { $regex: new RegExp("^" + normalizedEmail.replace(/[-\/\\^$*+?.()|[\]{}]/g, '\\$&') + "$", "i") } }).select('_id').lean();
-        if (existingUser) {
-            return res.status(400).json({ message: 'User already exists' });
-        }
-
-        const resolvedCompanyName = (companyName || `${name}'s Company`).trim();
-        if (!resolvedCompanyName) {
-            return res.status(400).json({ message: 'Company name is required' });
-        }
-
-        newCompany = await Company.create({ name: resolvedCompanyName });
-
-        const salt = await bcrypt.genSalt(10);
-        const passwordHash = await bcrypt.hash(password, salt);
-
-        const newUser = await User.create({
-            name,
-            email: normalizedEmail,
-            passwordHash,
-            role: 'admin',
-            companyId: newCompany._id,
-        });
-
-        const session = await issueSession(newUser, res, req);
-        res.status(201).json(session);
-    } catch (error) {
-        if (newCompany?._id) {
-            await Company.deleteOne({ _id: newCompany._id }).catch(() => {});
-        }
-        res.status(500).json({ message: 'Server Error', error: error.message });
-    }
-};
+// New companies are no longer registered from the public pages (client, 2026-12-01): every login is
+// created inside the company (Employee Master, Authorization > Team Users). The route stays so an
+// old page open in a browser gets a clear answer instead of creating a company.
+exports.register = (req, res) => res.status(403).json({
+    message: 'New companies cannot be registered. Ask your company administrator to create your login.'
+});
 
 exports.login = async (req, res) => {
     try {

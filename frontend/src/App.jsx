@@ -26,7 +26,6 @@ const QuoteConversionReport = lazy(() => import('./pages/QuoteConversionReport')
 const Terms = lazy(() => import('./pages/Terms'));
 const LandingPage = lazy(() => import('./pages/LandingPage'));
 const Login = lazy(() => import('./pages/Login'));
-const Register = lazy(() => import('./pages/Register'));
 const Enquiries = lazy(() => import('./pages/Enquiries'));
 const EnquiryDetail = lazy(() => import('./pages/EnquiryDetail'));
 const ScheduleEnquiryVisit = lazy(() => import('./pages/ScheduleEnquiryVisit'));
@@ -209,7 +208,8 @@ function App() {
           {/* Public Routes */}
           <Route path="/" element={<LandingPage />} />
           <Route path="/login" element={<Login />} />
-          <Route path="/register" element={<Register />} />
+          {/* Registering a new company was removed (2026-12-01); old links open Sign In */}
+          <Route path="/register" element={<Navigate to="/login" replace />} />
           <Route path="/forgot-password" element={<ForgotPassword />} />
           <Route path="/reset-password/:token" element={<ResetPassword />} />
 
