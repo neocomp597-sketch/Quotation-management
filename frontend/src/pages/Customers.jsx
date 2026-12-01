@@ -372,7 +372,7 @@ const Customers = ({ isCreatePage, isEditPage, embedded = false, onSaved, onCanc
                 fetchCustomers();
             } catch (err) {
                 console.error("Error deleting customer:", err);
-                toast.error('Failed to delete customer');
+                toast.error(err.response?.data?.message || 'Failed to delete customer');
             }
         }
     };
@@ -400,13 +400,22 @@ const Customers = ({ isCreatePage, isEditPage, embedded = false, onSaved, onCanc
         if (window.confirm(`Are you sure you want to delete ${selectedIds.length} customers? This cannot be undone.`)) {
             setIsBulkActionLoading(true);
             try {
-                await customerService.bulkDelete(selectedIds);
+                const { data } = await customerService.bulkDelete(selectedIds);
+                // Employees' own records and customers that serial numbers or tickets still name are kept.
+                const kept = data?.kept || [];
                 setSelectedIds([]);
                 fetchCustomers();
-                toast.success(`${selectedIds.length} customers deleted successfully`);
+                if (data?.deletedCount) {
+                    toast.success(`${data.deletedCount} customer${data.deletedCount === 1 ? '' : 's'} deleted`);
+                }
+                if (kept.length) {
+                    const shown = kept.slice(0, 5).map((customer) => `${customer.name} (${customer.reason})`).join('; ');
+                    const more = kept.length > 5 ? `; and ${kept.length - 5} more` : '';
+                    toast.warning(`${kept.length} not deleted: ${shown}${more}`, { autoClose: 15000 });
+                }
             } catch (err) {
                 console.error("Error bulk deleting:", err);
-                toast.error('Failed to delete customers');
+                toast.error(err.response?.data?.message || 'Failed to delete customers');
             } finally {
                 setIsBulkActionLoading(false);
             }

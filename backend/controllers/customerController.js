@@ -2,6 +2,9 @@ const mongoose = require('mongoose');
 const Customer = require('../models/Customer');
 const Branch = require('../models/Branch');
 const AuditLog = require('../models/AuditLog');
+const Asset = require('../models/Asset');
+const SerialTransfer = require('../models/SerialTransfer');
+const Ticket = require('../models/Ticket');
 const { canUseBranch, normalizeBranchId } = require('../utils/branchScope');
 const { invalidateCustomerCaches } = require('../utils/cacheInvalidation');
 const { getCachedJson, makeCacheKey, setCachedJson } = require('../utils/apiCache');
@@ -514,15 +517,88 @@ const transferCustomerBranch = async (req, res) => {
     }
 };
 
+/*
+ * Deleting customers (client, 2026-12-01: a bulk delete in ULARIA removed 64 employees' own
+ * customer records and 16 utilities that still had serial numbers and tickets, so those employees'
+ * laptops vanished from My Assets and could not be assigned again). A customer is kept when it is
+ * an employee's own record (it follows Employee Master, services/employeeCustomerService.js) or
+ * when serial numbers, their transfer records or tickets still name it, since deleting it would
+ * leave them pointing at nothing. Every delete is first recorded in AuditLog (CUSTOMER_DELETED)
+ * with the whole record, so a deleted customer can be put back.
+ */
+const ANY_BRANCH = { bypassBranch: true };
+const plural = (count, word) => `${count} ${word}${count === 1 ? '' : 's'}`;
+const customerLabel = (customer) => customer.companyName || customer.customerName || customer.externalCode || 'Customer';
+
+// How many records of `Model` name each customer in `field`, in every branch: Map(id -> count).
+const countByCustomer = async (Model, field, ids) => {
+    const rows = await Model.aggregate([
+        { $match: { [field]: { $in: ids } } },
+        { $group: { _id: `$${field}`, count: { $sum: 1 } } }
+    ]).option(ANY_BRANCH);
+    return new Map(rows.map((row) => [String(row._id), row.count]));
+};
+
+/** Why each of these customers must be kept, as Map(id -> reason); the others may be deleted. */
+const deleteBlockers = async (customers) => {
+    const reasons = new Map();
+    const others = [];
+    customers.forEach((customer) => {
+        if (customer.employeeProfileId) {
+            reasons.set(String(customer._id), "it is an employee's own record, which follows Employee Master");
+        } else {
+            others.push(customer._id);
+        }
+    });
+    if (!others.length) return reasons;
+
+    const [assets, transfers, previousHolders, tickets] = await Promise.all([
+        countByCustomer(Asset, 'customerId', others),
+        countByCustomer(SerialTransfer, 'customerId', others),
+        countByCustomer(SerialTransfer, 'previousCustomerId', others),
+        countByCustomer(Ticket, 'customerId', others)
+    ]);
+    others.forEach((id) => {
+        const key = String(id);
+        const transferCount = (transfers.get(key) || 0) + (previousHolders.get(key) || 0);
+        const named = [
+            assets.get(key) ? plural(assets.get(key), 'serial number') : '',
+            transferCount ? plural(transferCount, 'Serial No Transfer record') : '',
+            tickets.get(key) ? plural(tickets.get(key), 'ticket') : ''
+        ].filter(Boolean);
+        if (named.length) reasons.set(key, `it still has ${named.slice(0, -1).join(', ')}${named.length > 1 ? ' and ' : ''}${named[named.length - 1]}`);
+    });
+    return reasons;
+};
+
+// The whole record of each customer about to be deleted, in the audit log. Throws if it cannot be
+// recorded, so nothing is deleted without a copy.
+const recordDeletes = (req, customers) => AuditLog.create(customers.map((customer) => ({
+    action: 'CUSTOMER_DELETED',
+    entityType: 'Customer',
+    entityId: customer._id,
+    userId: req.user.id,
+    userName: req.user.name || req.user.email || '',
+    oldValue: customer
+})));
+
 // Delete Customer
 const deleteCustomer = async (req, res) => {
     try {
-        const deletedCustomer = await Customer.findByIdAndDelete(req.params.id).lean();
-
-        if (!deletedCustomer) {
+        if (!mongoose.Types.ObjectId.isValid(req.params.id)) {
             return res.status(404).json({ message: 'Customer not found' });
         }
+        const customer = await Customer.findById(req.params.id).lean();
+        if (!customer) {
+            return res.status(404).json({ message: 'Customer not found' });
+        }
+        const reason = (await deleteBlockers([customer])).get(String(customer._id));
+        if (reason) {
+            return res.status(400).json({ message: `${customerLabel(customer)} cannot be deleted: ${reason}.` });
+        }
 
+        await recordDeletes(req, [customer]);
+        await Customer.deleteOne({ _id: customer._id });
         invalidateCustomerCaches().catch(err => console.error("Cache invalidation error:", err));
         res.json({ message: 'Customer deleted successfully' });
     } catch (error) {
@@ -531,7 +607,10 @@ const deleteCustomer = async (req, res) => {
     }
 };
 
-// Bulk Delete Customers
+/**
+ * POST /customers/bulk-delete { ids }: deletes the customers that may be deleted and keeps the
+ * others (see deleteBlockers). Answers { message, deletedCount, kept: [{ _id, name, reason }] }.
+ */
 const bulkDeleteCustomers = async (req, res) => {
     try {
         const { ids } = req.body;
@@ -540,13 +619,27 @@ const bulkDeleteCustomers = async (req, res) => {
             return res.status(400).json({ message: 'Please provide an array of customer IDs' });
         }
 
-        const result = await Customer.deleteMany({ _id: { $in: ids } });
-        invalidateCustomerCaches().catch(err => console.error("Cache invalidation error:", err));
+        const validIds = [...new Set(ids.map(String))].filter((id) => mongoose.Types.ObjectId.isValid(id));
+        const customers = validIds.length ? await Customer.find({ _id: { $in: validIds } }).lean() : [];
+        const reasons = await deleteBlockers(customers);
+        const deletable = customers.filter((customer) => !reasons.has(String(customer._id)));
+        const kept = customers
+            .filter((customer) => reasons.has(String(customer._id)))
+            .map((customer) => ({ _id: customer._id, name: customerLabel(customer), reason: reasons.get(String(customer._id)) }));
 
-        res.json({
-            message: `${result.deletedCount} customers deleted successfully`,
-            deletedCount: result.deletedCount
-        });
+        let deletedCount = 0;
+        if (deletable.length) {
+            await recordDeletes(req, deletable);
+            const result = await Customer.deleteMany({ _id: { $in: deletable.map((customer) => customer._id) } });
+            deletedCount = result.deletedCount;
+            invalidateCustomerCaches().catch(err => console.error("Cache invalidation error:", err));
+        }
+
+        const message = [
+            deletedCount ? `${plural(deletedCount, 'customer')} deleted.` : 'No customers were deleted.',
+            kept.length ? `${plural(kept.length, 'customer')} kept, because ${kept.length === 1 ? "it is an employee's own record or still has" : "they are employees' own records or still have"} serial numbers or tickets.` : ''
+        ].filter(Boolean).join(' ');
+        res.json({ message, deletedCount, kept });
     } catch (error) {
         console.error(error);
         res.status(500).json({ message: 'Error deleting customers' });
