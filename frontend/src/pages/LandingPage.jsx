@@ -80,7 +80,7 @@ const DEFAULT_FALLBACK_PLANS = [
                 tierName: 'FOUNDATION',
                 subtitle: 'For companies that are just getting started with automation',
                 buttonText: 'Free Trial',
-                buttonLink: '/register',
+                buttonLink: '/login',
                 featuresHeader: 'Essential Automation Features',
                 badge: '',
                 categories: [
@@ -115,7 +115,7 @@ const DEFAULT_FALLBACK_PLANS = [
                 tierName: 'STRENGTH',
                 subtitle: 'Scaling with advanced automation & employee engagement',
                 buttonText: 'Free Trial',
-                buttonLink: '/register',
+                buttonLink: '/login',
                 featuresHeader: 'All Foundation Features+',
                 badge: 'Popular',
                 categories: [
@@ -147,7 +147,7 @@ const DEFAULT_FALLBACK_PLANS = [
                 tierName: 'GROWTH',
                 subtitle: 'With in-built performance management capabilities and business reviews',
                 buttonText: 'Free Trial',
-                buttonLink: '/register',
+                buttonLink: '/login',
                 featuresHeader: 'All Strength Features+',
                 badge: 'Enterprise',
                 categories: [
@@ -190,7 +190,7 @@ const DEFAULT_FALLBACK_PLANS = [
                 tierName: 'FOUNDATION',
                 subtitle: 'Essential Applicant Tracking System for growing teams',
                 buttonText: 'Free Trial',
-                buttonLink: '/register',
+                buttonLink: '/login',
                 featuresHeader: 'Essential Hiring Features',
                 badge: '',
                 categories: [
@@ -208,7 +208,7 @@ const DEFAULT_FALLBACK_PLANS = [
                 tierName: 'STRENGTH',
                 subtitle: 'Full-suite recruitment automation & candidate experience',
                 buttonText: 'Free Trial',
-                buttonLink: '/register',
+                buttonLink: '/login',
                 featuresHeader: 'All Foundation Features+',
                 badge: 'Popular',
                 categories: [
@@ -226,7 +226,7 @@ const DEFAULT_FALLBACK_PLANS = [
                 tierName: 'GROWTH',
                 subtitle: 'High-volume hiring & AI talent acquisition suite',
                 buttonText: 'Free Trial',
-                buttonLink: '/register',
+                buttonLink: '/login',
                 featuresHeader: 'All Strength Features+',
                 badge: 'Enterprise',
                 categories: [
@@ -251,7 +251,7 @@ const DEFAULT_FALLBACK_PLANS = [
                 tierName: 'FOUNDATION',
                 subtitle: 'Track project hours and employee time allocation',
                 buttonText: 'Free Trial',
-                buttonLink: '/register',
+                buttonLink: '/login',
                 featuresHeader: 'Essential PSA Features',
                 badge: '',
                 categories: [
@@ -268,7 +268,7 @@ const DEFAULT_FALLBACK_PLANS = [
                 tierName: 'STRENGTH',
                 subtitle: 'Resource utilization and project profitability management',
                 buttonText: 'Free Trial',
-                buttonLink: '/register',
+                buttonLink: '/login',
                 featuresHeader: 'All Foundation Features+',
                 badge: 'Popular',
                 categories: [
@@ -285,7 +285,7 @@ const DEFAULT_FALLBACK_PLANS = [
                 tierName: 'GROWTH',
                 subtitle: 'Enterprise PSA with real-time financial margin tracking',
                 buttonText: 'Free Trial',
-                buttonLink: '/register',
+                buttonLink: '/login',
                 featuresHeader: 'All Strength Features+',
                 badge: 'Enterprise',
                 categories: [
@@ -399,7 +399,7 @@ const PlanTierMatrix = () => {
                                     </p>
                                     <div className="pt-2">
                                         <Link 
-                                            to={tier.buttonLink || '/register'}
+                                            to={tier.buttonLink || '/login'}
                                             className="w-full inline-block py-3.5 px-6 rounded-2xl font-black text-white text-xs uppercase tracking-widest primary-gradient-btn transition-all shadow-xl hover:scale-105 active:scale-95 text-center"
                                         >
                                             {tier.buttonText || 'Free Trial'}
@@ -511,7 +511,7 @@ const LandingPage = () => {
                     </div>
                     <div className="flex items-center gap-4">
                         <Link to="/login" className="px-4 py-2 font-semibold text-xs text-[#3c4a42] hover:text-[#006c49] transition-all">Login</Link>
-                        <Link to="/register" className="primary-gradient-btn text-white px-6 py-2 rounded-lg font-semibold text-xs shadow-md hover:scale-105 transition-transform active:scale-95">Book a Demo</Link>
+                        <Link to="/login" className="primary-gradient-btn text-white px-6 py-2 rounded-lg font-semibold text-xs shadow-md hover:scale-105 transition-transform active:scale-95">Book a Demo</Link>
                     </div>
                 </nav>
             </header>
@@ -528,7 +528,7 @@ const LandingPage = () => {
                                 ARCRM is the all-in-one enterprise quotation and CRM platform to create quotations, manage customers, automate approvals, track sales, and grow revenue.
                             </p>
                             <div className="flex flex-wrap gap-4 mb-8">
-                                <Link to="/register" className="primary-gradient-btn text-white px-8 py-3 rounded-xl font-semibold text-base shadow-lg hover:shadow-[#006c49]/20 transition-all">Get Started Free</Link>
+                                <Link to="/login" className="primary-gradient-btn text-white px-8 py-3 rounded-xl font-semibold text-base shadow-lg hover:shadow-[#006c49]/20 transition-all">Get Started Free</Link>
                                 <Link to="/login" className="bg-[#f7f9fb] border border-[#6c7a71] px-8 py-3 rounded-xl font-semibold text-base text-[#006c49] hover:bg-[#f2f4f6] transition-all">Book a Demo</Link>
                             </div>
                             <div className="flex gap-6 text-[#3c4a42]">
@@ -714,7 +714,7 @@ const LandingPage = () => {
                         <h2 className="text-4xl lg:text-5xl font-bold mb-6 leading-tight">Ready to transform your <br /><span className="emerald-gradient-text">sales cycle?</span></h2>
                         <p className="text-[#3c4a42] text-base mb-10">Join over 500+ global enterprises winning more deals every day with ARCRM.</p>
                         <div className="flex flex-col sm:flex-row justify-center gap-4">
-                            <Link to="/register" className="primary-gradient-btn text-white px-8 py-3 rounded-xl font-semibold text-base shadow-xl hover:scale-105 transition-all text-center">Get Started For Free</Link>
+                            <Link to="/login" className="primary-gradient-btn text-white px-8 py-3 rounded-xl font-semibold text-base shadow-xl hover:scale-105 transition-all text-center">Get Started For Free</Link>
                             <Link to="/login" className="bg-[#f7f9fb] border border-[#6c7a71] px-8 py-3 rounded-xl font-semibold text-base text-[#006c49] hover:bg-[#f2f4f6] transition-all text-center">Schedule Demo</Link>
                         </div>
                     </div>

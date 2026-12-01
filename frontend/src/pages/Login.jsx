@@ -137,9 +137,6 @@ const Login = () => {
             {loading ? "Please wait..." : "Sign In"}
           </button>
         </form>
-        <p className="auth-footer">
-          New here? <Link to="/register">Create an account</Link>
-        </p>
       </div>
     </div>
   );

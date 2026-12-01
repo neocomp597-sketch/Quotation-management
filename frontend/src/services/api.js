@@ -371,7 +371,6 @@ export const salespersonService = {
 
 export const authService = {
   login: (data) => api.post("/auth/login", data),
-  register: (data) => api.post("/auth/register", data),
   forgotPassword: (data) => api.post("/auth/forgot-password", data),
   resetPassword: (token, data) => api.post(`/auth/reset-password/${token}`, data),
   refresh: () => refreshAccessToken(),
