@@ -91,19 +91,12 @@ const MENU_GROUPS = [
     {
         key: 'quotation',
         label: 'Quotations',
-        description: 'Quotation registers, CPQ tools, invoices, invoice bulk upload, serial transfers, approvals, and orders',
+        description: 'Quotation registers, CPQ tools, invoices, approvals, and orders',
         children: [
             { key: 'quotation_list', label: 'Quotation Register', description: 'View, create, and manage trade quotations' },
             { key: 'reports_main', label: 'Quote Conversion Report', description: 'Quotation conversion analytics' },
             { key: 'sales_cpq', label: 'Guided Selling & Configurator', description: 'Interactive product configurator and quote simulator' },
             { key: 'sale_invoices', label: 'Invoices', description: 'Billing invoices and payment schedules' },
-            // Keys keep their master_ prefix from when these screens were under Master: roles,
-            // user overrides and API rules are saved against them.
-            { key: 'master_serials', label: 'Invoice Bulk Upload', description: 'Invoice bulk upload and serial asset management' },
-            { key: 'master_serials_view_details', label: 'Invoice Bulk Upload: View Details', description: 'Open the lifecycle details of an Invoice Bulk Upload entry' },
-            { key: 'master_serials_edit', label: 'Invoice Bulk Upload: Edit Entry', description: 'Change a saved Invoice Bulk Upload entry' },
-            { key: 'master_serial_transfer', label: 'Serial No Transfer', description: 'Serial number ownership history; Modify allows transfers and past entries' },
-            { key: 'mgr_asset_dashboard', label: 'MGR Asset Dashboard', description: 'Invoice Bulk Upload serial numbers counted per product under MGR 1-5' },
             { key: 'sales_approvals', label: 'Approvals Queue', description: 'Manage discount and high-value quotation approvals' },
             { key: 'sales_orders', label: 'Sales Orders', description: 'Sales order processing and status tracking' }
         ]
@@ -127,9 +120,17 @@ const MENU_GROUPS = [
     {
         key: 'inventory',
         label: 'Inventory',
-        description: 'Stock ledger, multi-warehouse stock, transfers, adjustments, physical audit, and alerts',
+        description: 'Stock ledger, multi-warehouse stock, transfers, adjustments, physical audit, alerts, invoice bulk upload, serial transfers and the MGR asset dashboard',
         children: [
             { key: 'inventory_dashboard', label: 'Dashboard', description: 'Stock valuation, movement feed, and KPI metrics' },
+            // Invoice Bulk Upload and the screens around it (client, 2026-12-01: from Quotations to
+            // Inventory). Keys keep their master_ prefix from when these screens were under Master:
+            // roles, user overrides and API rules are saved against them.
+            { key: 'master_serials', label: 'Invoice Bulk Upload', description: 'Invoice bulk upload and serial asset management' },
+            { key: 'master_serials_view_details', label: 'Invoice Bulk Upload: View Details', description: 'Open the lifecycle details of an Invoice Bulk Upload entry' },
+            { key: 'master_serials_edit', label: 'Invoice Bulk Upload: Edit Entry', description: 'Change a saved Invoice Bulk Upload entry' },
+            { key: 'master_serial_transfer', label: 'Serial No Transfer', description: 'Serial number ownership history; Modify allows transfers and past entries' },
+            { key: 'mgr_asset_dashboard', label: 'MGR Asset Dashboard', description: 'Invoice Bulk Upload serial numbers counted per product under MGR 1-5' },
             { key: 'inventory_items', label: 'Items & Stock Matrix', description: 'Warehouse-wise stock and batch details' },
             { key: 'inventory_warehouses', label: 'Warehouses', description: 'Manage warehouses and storage bins' },
             { key: 'purchase_grn', label: 'GRN / Inward Goods', description: 'Goods receipt note and material tracking screens' },
@@ -150,7 +151,7 @@ const MENU_GROUPS = [
         // takes an item back to stock.
         key: 'own_assets',
         label: 'Own Assets',
-        description: 'Company items held by you, your reporting manager and your team (in the Quotations menu)',
+        description: 'Company items held by you, your reporting manager and your team (in the Inventory menu)',
         children: [
             { key: 'own_assets_manager', label: 'Manager Assets', description: 'Items held by your reporting manager in Employee Master' },
             { key: 'own_assets_mine', label: 'My Assets', description: 'Items held by you' },
@@ -302,8 +303,8 @@ const ADMIN_DEFAULT_ONLY_KEYS = new Set(['master_serials_edit']);
 // is for those an admin allows.
 const ADMIN_DEFAULT_ACTION_KEYS = ['own_assets_manager', 'own_assets_mine', 'own_assets_team'];
 
-// Sales has the Quotations module but not Invoice Bulk Upload or Serial No Transfer, which
-// it never had while they were under Master.
+// Sales never had Invoice Bulk Upload, Serial No Transfer or the MGR Asset Dashboard (under
+// Master, then Quotations, now Inventory).
 const SALES_WITHHELD_KEYS = ['master_serials', 'master_serials_view_details', 'master_serials_edit', 'master_serial_transfer', 'mgr_asset_dashboard'];
 
 const withKeysOff = (permissions, keys) => {
@@ -323,10 +324,13 @@ const getLegacyFallback = (input, key) => {
 // each screen its module's switch. A moved screen keeps taking its old module's switch and
 // does not count as a saved screen of its new module, so the move changes nobody's access.
 const MOVED_SCREEN_ORIGINS = {
+    // Master, then Quotations (2026-11), now Inventory (2026-12-01): still the Master switch
     master_serials: 'master',
     master_serials_view_details: 'master',
     master_serials_edit: 'master',
-    master_serial_transfer: 'master'
+    master_serial_transfer: 'master',
+    // Added under Quotations on 2026-11-30, moved to Inventory on 2026-12-01
+    mgr_asset_dashboard: 'quotation'
 };
 
 // Each module's screens as they were before those moves.

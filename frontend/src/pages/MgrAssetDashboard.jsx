@@ -6,7 +6,7 @@ import { useAuth } from '../context/AuthContext';
 import MgrAccessNotice from '../components/MgrAccessNotice';
 
 /**
- * MGR Asset Dashboard (Quotations, client 2026-11-30): the Invoice Bulk Upload serial numbers of the
+ * MGR Asset Dashboard (Inventory; client 2026-11-30, moved from Quotations 2026-12-01): the Invoice Bulk Upload serial numbers of the
  * working branch, counted per product. MGR1 to MGR5 are the five levels of Product Master; choosing
  * one lists its values (e.g. the MGR1 "IT"), each with the products under it and the count of each
  * product. The server sends the counts once with every product's MGR 1-5 (serialTransferController

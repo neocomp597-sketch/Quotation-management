@@ -304,16 +304,8 @@ const Sidebar = ({ isOpen, toggleSidebar }) => {
                 { key: 'sales_cpq', name: 'Configurator', icon: <MdBuildCircle size={18} />, path: '/sales/cpq/configurator' },
                 { key: 'sales_cpq', name: 'Quote Simulator', icon: <MdSpeed size={18} />, path: '/sales/cpq/simulator' },
                 { key: 'sale_invoices', name: 'Invoices', icon: <MdReceipt size={18} />, path: '/invoices' },
-                { key: 'master_serials', name: 'Invoice Bulk Upload', icon: <MdTag size={18} />, path: '/serial-no-master' },
-                // Sorted as if named after Invoice Bulk Upload so it sits directly below it.
-                { key: 'master_serial_transfer', name: 'Serial No Transfer', sortName: 'Invoice Bulk Upload 2', icon: <MdSwapHoriz size={18} />, path: '/serial-no-transfer' },
-                { key: 'mgr_asset_dashboard', name: 'MGR Asset Dashboard', icon: <MdDashboard size={18} />, path: '/mgr-asset-dashboard' },
                 { key: 'sales_approvals', name: 'Approvals', icon: <MdLock size={18} />, path: '/sales/approvals' },
                 { key: 'sales_orders', name: 'Orders', icon: <MdShoppingCart size={18} />, path: '/sales/orders' },
-                // Own Assets (client, 2026-11-28: in Quotations); its switches stay their own group in Authorization.
-                { key: 'own_assets_manager', name: 'Manager Assets', icon: <MdSupervisorAccount size={18} />, path: '/own-assets/manager' },
-                { key: 'own_assets_mine', name: 'My Assets', icon: <MdDevices size={18} />, path: '/own-assets/mine' },
-                { key: 'own_assets_team', name: 'My Team Assets', icon: <MdGroups size={18} />, path: '/own-assets/team' },
             ]
         },
         {
@@ -348,6 +340,15 @@ const Sidebar = ({ isOpen, toggleSidebar }) => {
                 { key: 'inventory_sap_audit', name: 'SAP Stock Audit', icon: <MdPlaylistAddCheck size={18} />, path: '/inventory/stock-audit', alsoForAuditMembers: true },
                 { key: 'inventory_alerts', name: 'Stock Alerts', icon: <MdNotificationsActive size={18} />, path: '/inventory/alerts' },
                 { key: 'inventory_reports', name: 'Valuation & Reports', icon: <MdAssessment size={18} />, path: '/inventory/reports' },
+                // From Quotations (client, 2026-12-01): Invoice Bulk Upload and the asset screens around it.
+                { key: 'master_serials', name: 'Invoice Bulk Upload', icon: <MdTag size={18} />, path: '/serial-no-master' },
+                // Sorted as if named after Invoice Bulk Upload so it sits directly below it.
+                { key: 'master_serial_transfer', name: 'Serial No Transfer', sortName: 'Invoice Bulk Upload 2', icon: <MdSwapHoriz size={18} />, path: '/serial-no-transfer' },
+                { key: 'mgr_asset_dashboard', name: 'MGR Asset Dashboard', icon: <MdDashboard size={18} />, path: '/mgr-asset-dashboard' },
+                // Own Assets: its switches stay their own group in Authorization.
+                { key: 'own_assets_manager', name: 'Manager Assets', icon: <MdSupervisorAccount size={18} />, path: '/own-assets/manager' },
+                { key: 'own_assets_mine', name: 'My Assets', icon: <MdDevices size={18} />, path: '/own-assets/mine' },
+                { key: 'own_assets_team', name: 'My Team Assets', icon: <MdGroups size={18} />, path: '/own-assets/team' },
             ]
         },
         {
