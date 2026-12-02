@@ -582,12 +582,9 @@ const SerialListTab = ({ onOpen, onTransfer }) => {
                                     />
                                     <MobileFields>
                                         <MobileField label="Branch">{row.branchName || '-'}</MobileField>
-                                        <MobileField label="Asset No">{row.assetNo || '-'}</MobileField>
                                         <MobileField label="Current User" wide>
                                             <CurrentUser row={row} />
                                         </MobileField>
-                                        <MobileField label="Invoice Number">{row.invoiceNumber || '-'}</MobileField>
-                                        <MobileField label="Invoice Date">{formatDate(row.saleDate)}</MobileField>
                                     </MobileFields>
                                     <MobileCardActions>
                                         <button type="button" onClick={() => onOpen(row._id)} className="inline-flex items-center gap-1 px-3 py-2 rounded-xl border border-slate-200 bg-white text-primary-600 font-black uppercase text-[10px] tracking-widest">
@@ -615,7 +612,8 @@ const SerialListTab = ({ onOpen, onTransfer }) => {
                             <table className="serial-list-compact w-full text-left border-collapse">
                                 <thead>
                                     <tr className="bg-slate-50">
-                                        {['Sr No', 'Serial No', 'Asset No', 'Product', 'Branch', 'Current User', 'Invoice Number', 'Invoice Date'].map((label) => (
+                                        {/* Asset No and the invoice columns left out (client, 2026-12-02); the serial's own page still shows them */}
+                                        {['Sr No', 'Serial No', 'Product', 'Branch', 'Current User'].map((label) => (
                                             <th key={label} className={thClass}>{label}</th>
                                         ))}
                                         <th className={`${thClass} text-right`}>Action</th>
@@ -626,7 +624,6 @@ const SerialListTab = ({ onOpen, onTransfer }) => {
                                         <tr key={row._id} onClick={() => onOpen(row._id)} className="cursor-pointer border-b last:border-0 border-slate-50 hover:bg-slate-50/50 transition-colors text-sm">
                                             <td className="p-4 font-bold text-slate-400">{offset + index + 1}</td>
                                             <td className="p-4 font-bold text-slate-800 whitespace-nowrap">{row.serialNumber}</td>
-                                            <td className="p-4 text-slate-600 whitespace-nowrap">{row.assetNo || '-'}</td>
                                             <td className="p-4 text-slate-600">
                                                 <span className="font-bold text-slate-700">{row.productCode}</span>
                                                 {(row.productDescription || row.productName) && <span className="block text-xs text-slate-500">{row.productDescription || row.productName}</span>}
@@ -635,8 +632,6 @@ const SerialListTab = ({ onOpen, onTransfer }) => {
                                             <td className="p-4">
                                                 <CurrentUser row={row} nameClassName="font-bold text-slate-700" />
                                             </td>
-                                            <td className="p-4 text-slate-600 whitespace-nowrap">{row.invoiceNumber || '-'}</td>
-                                            <td className="p-4 text-slate-500 whitespace-nowrap">{formatDate(row.saleDate)}</td>
                                             <td className="p-4 text-right whitespace-nowrap">
                                                 <button type="button" title="View history" onClick={(e) => { e.stopPropagation(); onOpen(row._id); }} className="p-2 text-primary-600 hover:bg-primary-50 rounded-lg transition-all">
                                                     <MdVisibility size={18} />
@@ -658,7 +653,7 @@ const SerialListTab = ({ onOpen, onTransfer }) => {
                                         </tr>
                                     ))}
                                     {!rows.length && (
-                                        <tr><td colSpan={9} className="p-8 text-center text-slate-400 text-sm font-medium">{range.invalid ? 'Correct the date range to see results.' : 'No serial numbers match.'}</td></tr>
+                                        <tr><td colSpan={6} className="p-8 text-center text-slate-400 text-sm font-medium">{range.invalid ? 'Correct the date range to see results.' : 'No serial numbers match.'}</td></tr>
                                     )}
                                 </tbody>
                             </table>

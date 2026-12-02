@@ -938,6 +938,34 @@ exports.updateTicket = async (req, res) => {
             });
         }
 
+        // Priority change (e.g. from the tickets list): the priority must be the company's, the SLA
+        // deadlines follow the new priority from when the ticket was raised, and the timeline records it.
+        if (ticketBody.priorityId !== undefined) {
+            const previousPriorityId = existingTicket.priorityId ? existingTicket.priorityId.toString() : null;
+            if (!ticketBody.priorityId || String(ticketBody.priorityId) === previousPriorityId) {
+                delete ticketBody.priorityId;
+            } else {
+                if (!mongoose.Types.ObjectId.isValid(ticketBody.priorityId)) {
+                    return res.status(400).json({ message: 'Invalid priority selected' });
+                }
+                const [priority, previous] = await Promise.all([
+                    Priority.findOne({ _id: ticketBody.priorityId, companyId }).lean(),
+                    previousPriorityId ? Priority.findById(previousPriorityId).select('name').lean() : null,
+                ]);
+                if (!priority) return res.status(400).json({ message: 'Invalid priority selected' });
+                ticketBody.priorityId = priority._id;
+                const raisedAt = existingTicket.createdAt ? new Date(existingTicket.createdAt).getTime() : Date.now();
+                if (priority.responseSlaHours != null) ticketBody.slaResponseDue = new Date(raisedAt + priority.responseSlaHours * 3600 * 1000);
+                if (priority.resolutionSlaHours != null) ticketBody.slaResolutionDue = new Date(raisedAt + priority.resolutionSlaHours * 3600 * 1000);
+                timelineEntries.push({
+                    activityType: 'PriorityChanged',
+                    description: `Priority changed from ${previous?.name || 'none'} to ${priority.name} by ${req.user?.name || 'user'}`,
+                    performedBy: mongoose.Types.ObjectId.isValid(req.user?.id) ? req.user.id : null,
+                    createdAt: new Date()
+                });
+            }
+        }
+
         // An unchanged PIN code is left out of the update.
         if (ticketBody.pincode !== undefined && String(ticketBody.pincode || '').trim() === String(existingTicket.pincode || '').trim()) {
             delete ticketBody.pincode;

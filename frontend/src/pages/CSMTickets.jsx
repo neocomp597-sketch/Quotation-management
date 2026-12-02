@@ -120,10 +120,48 @@ const ComplaintFields = ({ types, typeId, detail, onChange, labelClass, firstCla
     );
 };
 
+// Priority badge in the tickets list; users who may modify tickets pick a new priority from it
+// (client, 2026-12-02). The server checks the user may edit that ticket and moves the SLA deadlines.
+const TicketPriorityBadge = ({ ticket, priorities, editable, onChange, className }) => {
+    const [saving, setSaving] = useState(false);
+    const color = ticket.priorityId?.color || '#64748b';
+    const name = ticket.priorityId?.name || 'Medium';
+    if (!editable || !priorities.length) {
+        return <span className={className} style={{ backgroundColor: color }}>{name}</span>;
+    }
+    const current = ticket.priorityId?._id || ticket.priorityId || '';
+    const handle = async (e) => {
+        const next = e.target.value;
+        if (!next || next === String(current)) return;
+        setSaving(true);
+        try { await onChange(ticket, next); } finally { setSaving(false); }
+    };
+    return (
+        <select
+            value={String(current)}
+            onChange={handle}
+            disabled={saving}
+            title="Change priority"
+            className={`${className} cursor-pointer border-0 outline-none appearance-none pr-5 bg-no-repeat disabled:opacity-60`}
+            style={{
+                backgroundColor: color,
+                backgroundImage: "url(\"data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20' fill='white'%3E%3Cpath d='M5.5 7.5 10 12l4.5-4.5'/%3E%3C/svg%3E\")",
+                backgroundPosition: 'right 4px center',
+                backgroundSize: '12px',
+            }}
+        >
+            {!current && <option value="">{name}</option>}
+            {priorities.map(p => (
+                <option key={p._id} value={p._id} style={{ color: '#0f172a', backgroundColor: '#fff' }}>{p.name}</option>
+            ))}
+        </select>
+    );
+};
+
 const CSMTickets = () => {
     const navigate = useNavigate();
     const { user, isAdmin, isSuperAdmin, activeBranch, activeBranchId, setActiveBranch, can } = useAuth();
-    const { canCreate } = usePermission('csm_tickets');
+    const { canCreate, canModify: canModifyTickets } = usePermission('csm_tickets');
     // Branch the new ticket is raised under: the one selected in the header unless changed here.
     // The options are the branches the user works in, from the server's branch-access rules.
     const [ticketBranchOptions, setTicketBranchOptions] = useState({ branches: [] });
@@ -222,6 +260,25 @@ const CSMTickets = () => {
     };
     useEffect(() => () => clearTimeout(customerSearchTimerRef.current), []);
     const [priorities, setPriorities] = useState([]);
+    // The list's priority dropdown needs the priorities even when the create form was never opened.
+    useEffect(() => {
+        if (!canModifyTickets) return;
+        csmService.getPriorities()
+            .then(res => setPriorities(prev => (prev.length ? prev : (Array.isArray(res.data) ? res.data : (res.data?.data || [])))))
+            .catch(() => {});
+    }, [canModifyTickets]);
+    const changeTicketPriority = async (ticket, priorityId) => {
+        try {
+            await csmService.updateTicket(ticket._id, { priorityId });
+            const picked = priorities.find(p => p._id === priorityId);
+            setTickets(prev => prev.map(row => (row._id === ticket._id
+                ? { ...row, priorityId: picked ? { _id: picked._id, name: picked.name, color: picked.color } : priorityId }
+                : row)));
+            toast.success(`${ticket.ticketNo}: priority changed to ${picked?.name || 'the new priority'}`);
+        } catch (error) {
+            toast.error(error.response?.data?.message || 'Could not change the priority');
+        }
+    };
     const [categories, setCategories] = useState([]);
     const [types, setTypes] = useState([]);
     const [products, setProducts] = useState([]);
@@ -2671,9 +2728,8 @@ const CSMTickets = () => {
                                             </MobileField>
                                             <MobileField label="Subject" wide>{t.issueTitle || '-'}</MobileField>
                                             <MobileField label="Priority">
-                                                <span className="inline-block px-2 py-0.5 rounded-full text-xs font-bold text-white" style={{ backgroundColor: t.priorityId?.color || '#64748b' }}>
-                                                    {t.priorityId?.name || 'Medium'}
-                                                </span>
+                                                <TicketPriorityBadge ticket={t} priorities={priorities} editable={canModifyTickets} onChange={changeTicketPriority}
+                                                    className="inline-block px-2 py-0.5 rounded-full text-xs font-bold text-white" />
                                             </MobileField>
                                             <MobileField label="Created By">{t.createdBy?.name || '-'}</MobileField>
                                             <MobileField label="Invoice No.">{invoiceNo}</MobileField>
@@ -2745,12 +2801,8 @@ const CSMTickets = () => {
                                                     </span>
                                                 </td>
                                                 <td className="px-2.5 py-3 whitespace-nowrap">
-                                                    <span
-                                                        className="px-2 py-1 rounded-full text-xs font-bold text-white shadow-sm"
-                                                        style={{ backgroundColor: t.priorityId?.color || '#64748b' }}
-                                                    >
-                                                        {t.priorityId?.name || 'Medium'}
-                                                    </span>
+                                                    <TicketPriorityBadge ticket={t} priorities={priorities} editable={canModifyTickets} onChange={changeTicketPriority}
+                                                        className="px-2 py-1 rounded-full text-xs font-bold text-white shadow-sm" />
                                                 </td>
                                                 <td className="px-2.5 py-3">
                                                     {/* Bounded width: a long name wraps onto 2-3 lines instead of widening the column */}
