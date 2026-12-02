@@ -166,6 +166,8 @@ const Customers = ({ isCreatePage, isEditPage, embedded = false, onSaved, onCanc
                 limit: LIST_PAGE_SIZE,
                 search: debouncedSearch || undefined,
                 territory: selectedTerritory || undefined,
+                // Employees' own customer records (they hold the employees' assets) are not listed here.
+                excludeEmployees: true,
             });
             const payload = res.data;
             setCustomers(Array.isArray(payload) ? payload : payload.data || []);
@@ -433,6 +435,7 @@ const Customers = ({ isCreatePage, isEditPage, embedded = false, onSaved, onCanc
                     limit: 100,
                     search: debouncedSearch || undefined,
                     territory: selectedTerritory || undefined,
+                    excludeEmployees: true,
                 });
                 const payload = res.data;
                 const rows = Array.isArray(payload) ? payload : payload?.data || [];

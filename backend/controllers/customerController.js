@@ -116,6 +116,14 @@ const buildCustomerQuery = async (req) => {
         query.territory = req.query.territory;
     }
 
+    // Customer Master's own list and export leave out employees' records (client, 2026-12-02:
+    // "remove the employees from Customer Master"). Those records stay, since they hold the
+    // employees' assets (services/employeeCustomerService.js); other screens' customer pickers
+    // still find them.
+    if (String(req.query.excludeEmployees) === 'true') {
+        query.employeeProfileId = null;
+    }
+
     const search = String(req.query.search || '').trim();
     if (search) {
         const condition = customerSearchCondition(search);
