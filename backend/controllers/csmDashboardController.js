@@ -42,7 +42,12 @@ const cardCounts = async (scope) => {
     const today = { $gte: startOfToday };
     const yesterday = { $gte: startOfYesterday, $lt: startOfToday };
 
-    const [open, unassigned, pending, createdToday, createdYesterday, resolvedToday, resolvedYesterday] = await Promise.all([
+    const [total, closed, open, unassigned, pending, createdToday, createdYesterday, resolvedToday, resolvedYesterday] = await Promise.all([
+        // Total = every ticket in the period, any status: the register's All Statuses / Export count
+        // (client, 2026-12-03: "Export shows 66, All Time should show 66 too").
+        Ticket.countDocuments(scope),
+        // Closed = resolved or closed, the register's "Closed Tickets (Resolved + Closed)" filter.
+        Ticket.countDocuments({ ...scope, status: RESOLVED }),
         // Open = every ticket still in process, the same set as the register's "Open Tickets" filter.
         Ticket.countDocuments({ ...scope, status: STILL_OPEN }),
         // Nobody assigned; `null` also matches a missing field, and leaves scope's own $or (user hierarchy) intact.
@@ -55,7 +60,7 @@ const cardCounts = async (scope) => {
         Ticket.countDocuments({ ...scope, status: RESOLVED, resolvedAt: today }),
         Ticket.countDocuments({ ...scope, status: RESOLVED, resolvedAt: yesterday })
     ]);
-    return { open, unassigned, pending, createdToday, createdYesterday, resolvedToday, resolvedYesterday };
+    return { total, closed, open, unassigned, pending, createdToday, createdYesterday, resolvedToday, resolvedYesterday };
 };
 
 /** What Analytics' Branch and MGR 1 filters offer: only the branches and MGR values the user was given. */

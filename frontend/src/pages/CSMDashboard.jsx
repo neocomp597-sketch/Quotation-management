@@ -77,7 +77,7 @@ const CSMDashboard = () => {
             const res = await csmService.getDashboardBranchSummary(filters.params);
             const { rows = [], total = {} } = res.data || {};
             const toRow = (branch, counts) => [
-                branch, counts.open, counts.unassigned, counts.pending,
+                branch, counts.total, counts.open, counts.closed, counts.unassigned, counts.pending,
                 counts.createdYesterday, counts.resolvedYesterday, counts.createdToday, counts.resolvedToday
             ];
             const sheet = XLSX.utils.aoa_to_sheet([
@@ -87,11 +87,11 @@ const CSMDashboard = () => {
                 ['Period', describeDateFilter(filters)],
                 ['Exported On', formatDateTime(new Date())],
                 [],
-                ['Branch', 'Open', 'Unassigned', 'Pending', 'Created Yesterday', 'Resolved Yesterday', 'Created Today', 'Resolved Today'],
+                ['Branch', 'Total', 'Open', 'Closed', 'Unassigned', 'Pending', 'Created Yesterday', 'Resolved Yesterday', 'Created Today', 'Resolved Today'],
                 ...rows.map((row) => toRow(row.branch, row)),
                 ...(rows.length > 1 ? [toRow('Total', total)] : [])
             ]);
-            sheet['!cols'] = [{ wch: 24 }, ...Array(7).fill({ wch: 18 })];
+            sheet['!cols'] = [{ wch: 24 }, ...Array(9).fill({ wch: 18 })];
             const book = XLSX.utils.book_new();
             XLSX.utils.book_append_sheet(book, sheet, 'Analytics');
             XLSX.writeFile(book, `Customer_Service_Analytics_${new Date().toISOString().slice(0, 10)}.xlsx`);
@@ -112,7 +112,9 @@ const CSMDashboard = () => {
     ].filter(Boolean).map((part) => `&${part}`).join('');
     const cardRows = [
         [
+            { label: 'Total', value: m.total, color: 'from-slate-500 to-slate-700', link: `/csm/tickets?tab=all${view}` },
             { label: 'Open', value: m.open, color: 'from-teal-500 to-emerald-600', link: `/csm/tickets?status=open_tickets&tab=all${view}` },
+            { label: 'Closed', value: m.closed, color: 'from-emerald-500 to-teal-600', link: `/csm/tickets?status=closed_tickets&tab=all${view}` },
             { label: 'Unassigned', value: m.unassigned, color: 'from-purple-500 to-primary-600', link: `/csm/tickets?unassigned=true&tab=all${view}` },
             { label: 'Pending', value: m.pending, color: 'from-amber-400 to-orange-500', link: `/csm/tickets?status=Pending Customer&tab=all${view}` }
         ],
@@ -209,7 +211,7 @@ const CSMDashboard = () => {
                 </div>
             ) : (
                 <div className="space-y-3">
-                    <div className="grid grid-cols-2 sm:grid-cols-3 gap-3 [&>:first-child]:col-span-2 sm:[&>:first-child]:col-span-1">
+                    <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3 [&>:first-child]:col-span-2 sm:[&>:first-child]:col-span-1">
                         {cardRows[0].map(renderCard)}
                     </div>
                     <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">

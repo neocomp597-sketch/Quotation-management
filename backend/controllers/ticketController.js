@@ -582,6 +582,8 @@ exports.getTickets = async (req, res) => {
         if (req.query.customerId) filter.customerId = req.query.customerId;
         if (req.query.status === 'open_tickets' || req.query.status === 'Open Tickets') {
             filter.status = { $nin: ['Closed', 'Cancelled', 'Resolved'] };
+        } else if (req.query.status === 'closed_tickets') {
+            filter.status = { $in: ['Resolved', 'Closed'] };
         } else if (req.query.status) {
             filter.status = req.query.status;
         }

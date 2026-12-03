@@ -2692,6 +2692,7 @@ const CSMTickets = () => {
                             >
                                 <option value="">All Statuses</option>
                                 <option value="open_tickets">Open Tickets (In Process)</option>
+                                <option value="closed_tickets">Closed Tickets (Resolved + Closed)</option>
                                 <option value="Open">Open</option>
                                 <option value="Assigned">Assigned</option>
                                 <option value="In Progress">In Progress</option>
