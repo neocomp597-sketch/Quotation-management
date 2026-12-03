@@ -52,6 +52,7 @@ const personOf = (employee) => ({
     _id: employee._id,
     name: employee.name,
     employeeId: employee.employeeId || '',
+    email: employee.email || '',
     designation: employee.designation || '',
     status: employee.status || 'Active'
 });

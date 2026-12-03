@@ -58,6 +58,18 @@ const StatusChip = ({ status }) => (
     </span>
 );
 
+// The person holding the item, as Serial No List shows it: "code - name", email below.
+const CurrentUser = ({ person }) => {
+    if (!person) return <span className="text-sm text-slate-400">-</span>;
+    const inactive = person.status && person.status !== 'Active' ? person.status : '';
+    return (
+        <div className="min-w-0">
+            <p className="text-sm font-bold text-slate-800 whitespace-nowrap">{[person.employeeId, person.name].filter(Boolean).join(' - ')}</p>
+            {(person.email || inactive) && <p className="text-[11px] text-slate-500 break-all">{[person.email, inactive].filter(Boolean).join(' · ')}</p>}
+        </div>
+    );
+};
+
 const ItemLine = ({ asset }) => (
     <div className="min-w-0">
         <p className="text-sm font-black text-slate-900 font-mono truncate">{asset.serialNumber}{asset.assetNo ? <span className="ml-2 text-[10px] font-bold text-slate-400 font-sans">Asset No {asset.assetNo}</span> : null}</p>
@@ -520,7 +532,7 @@ const OwnAssets = ({ view: viewKey = 'mine' }) => {
                                         <tr>
                                             <th className={thClass}>Serial No.</th>
                                             <th className={thClass}>Asset</th>
-                                            {isTeam && <th className={thClass}>User</th>}
+                                            <th className={thClass}>Current User</th>
                                             <th className={thClass}>Branch</th>
                                             <th className={thClass}>Status</th>
                                             <th className={thClass}>Since</th>
@@ -530,7 +542,7 @@ const OwnAssets = ({ view: viewKey = 'mine' }) => {
                                     <tbody className="divide-y divide-slate-100">
                                         {shown.length === 0 && (
                                             <tr>
-                                                <td colSpan={isTeam ? 7 : 6} className="p-10 text-center text-sm text-slate-500">
+                                                <td colSpan={7} className="p-10 text-center text-sm text-slate-500">
                                                     {result?.message && <MdInfoOutline className="inline mr-1.5 -mt-0.5 text-slate-400" size={16} />}
                                                     {emptyText}
                                                 </td>
@@ -546,14 +558,9 @@ const OwnAssets = ({ view: viewKey = 'mine' }) => {
                                                     <p className="text-sm font-semibold text-slate-800 break-words">{asset.productName || '-'}</p>
                                                     {asset.productCode && <p className="text-[11px] text-slate-400 font-mono">{asset.productCode}</p>}
                                                 </td>
-                                                {isTeam && (
-                                                    <td className="p-4 align-top">
-                                                        <p className="text-sm font-semibold text-slate-800 whitespace-nowrap">{asset.holder?.name || '-'}</p>
-                                                        <p className="text-[11px] text-slate-400">
-                                                            {[asset.holder?.employeeId, asset.holder?.status && asset.holder.status !== 'Active' ? asset.holder.status : ''].filter(Boolean).join(' · ')}
-                                                        </p>
-                                                    </td>
-                                                )}
+                                                <td className="p-4 align-top">
+                                                    <CurrentUser person={asset.holder} />
+                                                </td>
                                                 <td className="p-4 align-top text-sm text-slate-600 whitespace-nowrap">{asset.branchName || '-'}</td>
                                                 <td className="p-4 align-top"><StatusChip status={asset.status} /></td>
                                                 <td className="p-4 align-top text-sm text-slate-600 whitespace-nowrap">{formatDate(asset.since)}</td>
@@ -571,7 +578,7 @@ const OwnAssets = ({ view: viewKey = 'mine' }) => {
                                         <MobileCardHead title={asset.serialNumber} subtitle={asset.assetNo ? `Asset No ${asset.assetNo}` : ''} aside={<StatusChip status={asset.status} />} />
                                         <MobileFields>
                                             <MobileField label="Asset" wide>{[asset.productName, asset.productCode].filter(Boolean).join(' · ') || '-'}</MobileField>
-                                            {isTeam && <MobileField label="User" wide>{personLabel(asset.holder) || '-'}</MobileField>}
+                                            <MobileField label="Current User" wide><CurrentUser person={asset.holder} /></MobileField>
                                             <MobileField label="Branch">{asset.branchName || '-'}</MobileField>
                                             <MobileField label="Since">{formatDate(asset.since)}</MobileField>
                                         </MobileFields>
