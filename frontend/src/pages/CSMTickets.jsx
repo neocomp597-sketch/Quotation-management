@@ -682,16 +682,20 @@ const CSMTickets = () => {
         return queryParams;
     };
 
+    // Only the latest request fills the list: an older, slower answer (e.g. for a shorter search) is dropped.
+    const ticketRequestRef = useRef(0);
     const fetchTickets = async () => {
+        const requestNo = ++ticketRequestRef.current;
         setLoading(true);
         try {
             const res = await csmService.getTickets({ ...ticketListParams(), page, limit: 10 });
+            if (requestNo !== ticketRequestRef.current) return;
             setTickets(res.data?.data || []);
             setTotalPages(res.data?.pagination?.pages || 1);
         } catch (error) {
-            toast.error('Failed to load tickets');
+            if (requestNo === ticketRequestRef.current) toast.error('Failed to load tickets');
         } finally {
-            setLoading(false);
+            if (requestNo === ticketRequestRef.current) setLoading(false);
         }
     };
 
@@ -831,6 +835,18 @@ const CSMTickets = () => {
     useEffect(() => {
         fetchTickets();
     }, [page, filterStatus, filterPriority, filterInvoiceType, filterCustomer, activeTab, branchView, viewMgr1]);
+
+    // The search applies as the user types (client, 2026-12-03: "filter is not working": it used to
+    // wait for Enter), after a short pause, from the first page.
+    const searchTypedRef = useRef(false);
+    useEffect(() => {
+        if (!searchTypedRef.current) { searchTypedRef.current = true; return undefined; }
+        const timer = setTimeout(() => {
+            if (page !== 1) setPage(1);
+            else fetchTickets();
+        }, 400);
+        return () => clearTimeout(timer);
+    }, [search]);
 
     useEffect(() => {
         const handleRealtimeUpdate = (e) => {

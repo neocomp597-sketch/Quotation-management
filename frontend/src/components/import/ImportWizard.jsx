@@ -274,7 +274,11 @@ const ImportWizard = ({ isOpen, onClose, module, title, onDownloadTemplate, onIm
             const finalJob = await waitForJob(jobId, session);
             if (session !== sessionRef.current) return;
             if (finalJob) {
-                finish(finalJob, null, failure.code === 'ALREADY_RUNNING'
+                // The server's own record decides: when every row went in, the dropped connection
+                // changed nothing and a red warning next to "complete" only alarms (client, 2026-12-03).
+                const counts = finalJob.counts || {};
+                const rowsLeft = (counts.attention || 0) + (counts.failed || 0);
+                finish(finalJob, null, failure.code === 'ALREADY_RUNNING' || rowsLeft === 0
                     ? null
                     : 'The connection dropped during the import. The numbers below are what the server saved.');
             } else {
