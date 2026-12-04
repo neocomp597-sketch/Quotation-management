@@ -18,6 +18,9 @@ import { FiltersButton } from '../components/FiltersFold';
 import useFiltersOpenAt from '../hooks/useFiltersOpen';
 
 const PAGE_SIZE = 20;
+// Serial No List, History and Activity: the user picks 50, 100 or 200 rows a page (client, 2026-12-04).
+const PAGE_SIZE_OPTIONS = [50, 100, 200];
+const LIST_PAGE_SIZE = PAGE_SIZE_OPTIONS[0];
 const TABS = [
     { key: 'serials', label: 'Serial No List' },
     { key: 'history', label: 'Transfer History' },
@@ -433,6 +436,7 @@ const SerialListTab = ({ onOpen, onTransfer }) => {
     const [status, setStatus] = useStoredState('list.assetStatus', '');
     const [ownership, setOwnership] = useStoredState('list.ownership', '');
     const [page, setPage] = useStoredState('list.page', 1);
+    const [pageSize, setPageSize] = useStoredState('list.pageSize', LIST_PAGE_SIZE);
     const mgrs = useMgrFilters('list');
     const range = useDateRange('list');
     const debouncedSearch = useDebounced(search.trim());
@@ -444,7 +448,7 @@ const SerialListTab = ({ onOpen, onTransfer }) => {
     const viewBranches = useViewBranches();
     useFirstPageOnChange(viewBranches, setPage);
     const { rows, pagination, loading, mgrAccess } = useList(serialTransferService.listSerials, {
-        page, limit: PAGE_SIZE, search: debouncedSearch || undefined, field: field || undefined, status: status || undefined,
+        page, limit: pageSize, search: debouncedSearch || undefined, field: field || undefined, status: status || undefined,
         ownership: ownership || undefined, ...mgrs.params, ...range.params, branchIds: viewBranches,
     }, !range.invalid);
     const offset = (pagination.page - 1) * pagination.limit;
@@ -663,7 +667,8 @@ const SerialListTab = ({ onOpen, onTransfer }) => {
                                 </tbody>
                             </table>
                         </div>
-                        <PaginationControls pagination={pagination} onPageChange={setPage} />
+                        <PaginationControls pagination={pagination} onPageChange={setPage}
+                            pageSizeOptions={PAGE_SIZE_OPTIONS} onPageSizeChange={(size) => { setPageSize(size); setPage(1); }} />
                     </>
                 )}
             </div>
@@ -778,6 +783,7 @@ const HistoryTab = ({ onOpen }) => {
     const [flag, setFlag] = useStoredState('history.flag', '');
     const [entryType, setEntryType] = useStoredState('history.entryType', '');
     const [page, setPage] = useStoredState('history.page', 1);
+    const [pageSize, setPageSize] = useStoredState('history.pageSize', LIST_PAGE_SIZE);
     const mgrs = useMgrFilters('history');
     const range = useDateRange('history');
     const [filtersOpen, toggleFilters] = useFiltersOpen();
@@ -786,7 +792,7 @@ const HistoryTab = ({ onOpen }) => {
     const viewBranches = useViewBranches();
     useFirstPageOnChange(viewBranches, setPage);
     const { rows, pagination, loading } = useList(serialTransferService.listHistory, {
-        page, limit: PAGE_SIZE, search: debouncedSearch || undefined, flag: flag || undefined, entryType: entryType || undefined, ...mgrs.params, ...range.params, branchIds: viewBranches,
+        page, limit: pageSize, search: debouncedSearch || undefined, flag: flag || undefined, entryType: entryType || undefined, ...mgrs.params, ...range.params, branchIds: viewBranches,
     }, !range.invalid);
 
     const emptyText = range.invalid ? 'Correct the date range to see results.'
@@ -891,7 +897,8 @@ const HistoryTab = ({ onOpen }) => {
                                 </tbody>
                             </table>
                         </div>
-                        <PaginationControls pagination={pagination} onPageChange={setPage} />
+                        <PaginationControls pagination={pagination} onPageChange={setPage}
+                            pageSizeOptions={PAGE_SIZE_OPTIONS} onPageSizeChange={(size) => { setPageSize(size); setPage(1); }} />
                     </>
                 )}
             </div>
@@ -1014,6 +1021,7 @@ const ActivityTab = ({ onOpen, assetId }) => {
     const [search, setSearch] = useStoredState(`${prefix}.search`, '');
     const mgrs = useMgrFilters(prefix);
     const [page, setPage] = useStoredState(`${prefix}.page`, 1);
+    const [pageSize, setPageSize] = useStoredState(`${prefix}.pageSize`, LIST_PAGE_SIZE);
     const range = useDateRange(prefix);
     const [filtersOpen, toggleFilters] = useFiltersOpen();
     const debouncedSearch = useDebounced(search.trim());
@@ -1024,7 +1032,7 @@ const ActivityTab = ({ onOpen, assetId }) => {
     const filters = assetId
         ? { ownership, assetId }
         : { ownership, search: debouncedSearch || undefined, ...mgrs.params, ...range.params, branchIds: viewBranches };
-    const { rows, pagination, loading } = useList(serialTransferService.listActivity, { ...filters, page, limit: PAGE_SIZE }, !range.invalid);
+    const { rows, pagination, loading } = useList(serialTransferService.listActivity, { ...filters, page, limit: pageSize }, !range.invalid);
     const offset = (pagination.page - 1) * pagination.limit;
     const inactive = ownership === 'Inactive';
     const emptyText = assetId
@@ -1176,7 +1184,8 @@ const ActivityTab = ({ onOpen, assetId }) => {
                                 </tbody>
                             </table>
                         </div>
-                        <PaginationControls pagination={pagination} onPageChange={setPage} />
+                        <PaginationControls pagination={pagination} onPageChange={setPage}
+                            pageSizeOptions={PAGE_SIZE_OPTIONS} onPageSizeChange={(size) => { setPageSize(size); setPage(1); }} />
                     </>
                 )}
             </div>
@@ -1647,7 +1656,7 @@ const TransferForm = ({ mode = 'transfer', data, currentSince, onCancel, onSaved
         };
         Promise.allSettled([
             serialTransferService.employeeCustomers({ search: debouncedQuery }),
-            customerService.getAll({ search: debouncedQuery, limit: 10 }),
+            customerService.getAll({ search: debouncedQuery, limit: 10, excludeDeletedEmployees: true }),
         ]).then(([employees, customers]) => {
             if (cancelled) return;
             const staff = rowsOf(employees);

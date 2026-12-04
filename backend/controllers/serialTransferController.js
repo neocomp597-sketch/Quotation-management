@@ -175,7 +175,8 @@ const sendError = (res, error, message) => {
 
 const getPagination = (query) => {
     const page = Math.max(1, Number(query.page || 1));
-    const limit = Math.min(100, Math.max(1, Number(query.limit || 20)));
+    // Up to 200 rows a page: the Serial No Transfer lists offer 50, 100 or 200 (client, 2026-12-04).
+    const limit = Math.min(200, Math.max(1, Number(query.limit || 20)));
     return { page, limit, skip: (page - 1) * limit };
 };
 
@@ -858,6 +859,13 @@ const transferCustomerOf = async (customerId) => {
     const customer = await Customer.findById(customerId).select(CUSTOMER_SELECT).lean()
         || await Customer.findOne({ _id: customerId, employeeProfileId: { $ne: null } }).select(CUSTOMER_SELECT).setOptions(ANY_BRANCH).lean();
     if (!customer) throw httpError(404, 'Customer not found in Customer Master.');
+    // A deleted employee's record is kept for their history only: nothing is given to it any more.
+    if (customer.employeeProfileId) {
+        const EmployeeProfile = require('../models/EmployeeProfile');
+        if (!await EmployeeProfile.exists({ _id: customer.employeeProfileId }).setOptions(ANY_BRANCH)) {
+            throw httpError(400, `${customer.customerName || customer.companyName || 'This record'} belongs to an employee who was deleted. Select another customer.`);
+        }
+    }
     return customer;
 };
 
