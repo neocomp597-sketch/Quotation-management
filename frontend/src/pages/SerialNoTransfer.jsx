@@ -463,19 +463,30 @@ const SerialListTab = ({ onOpen, onTransfer }) => {
             const res = await serialTransferService.getTransferBranches();
             const branches = res.data?.branches || [];
             const current = String(res.data?.activeBranchId || '');
+            // The branches the list shows (Filters' branch buttons) are ticked, so the file holds what is on screen.
+            const shown = String(viewBranches || '').split(',').filter((id) => branches.some((branch) => idOf(branch) === id));
             setExportDialog((prev) => ({
                 ...prev,
                 loading: false,
                 branches,
                 activeBranchId: current,
-                selected: branches.some((branch) => idOf(branch) === current)
-                    ? [current]
-                    : branches.length === 1 ? [idOf(branches[0])] : []
+                selected: shown.length
+                    ? shown
+                    : branches.some((branch) => idOf(branch) === current)
+                        ? [current]
+                        : branches.length === 1 ? [idOf(branches[0])] : []
             }));
         } catch (err) {
             setExportDialog((prev) => ({ ...prev, loading: false, error: err.response?.data?.message || 'Could not load your branches.' }));
         }
     };
+
+    // What the export is limited to, in words, or '' when nothing is set.
+    const exportFilterCount = [status, ownership].filter(Boolean).length + mgrs.inUse + datesInUse(range);
+    const exportScope = [
+        search.trim() ? `your search "${search.trim()}"${field ? ` (${{ serial: 'Serial No', product: 'Product', customer: 'Customer' }[field]})` : ''}` : '',
+        exportFilterCount ? `${exportFilterCount === 1 ? 'the filter' : `the ${exportFilterCount} filters`} you set` : ''
+    ].filter(Boolean).join(' and ');
 
     const toggleExportBranch = (id) => setExportDialog((prev) => ({
         ...prev,
@@ -615,7 +626,7 @@ const SerialListTab = ({ onOpen, onTransfer }) => {
                             ))}
                             {!rows.length && <MobileEmpty>{range.invalid ? 'Correct the date range to see results.' : 'No serial numbers match.'}</MobileEmpty>}
                         </MobileCardList>
-                        <div className="serial-desktop-table overflow-x-auto">
+                        <div className="serial-desktop-table sticky-head-table overflow-x-auto">
                             <table className="serial-list-compact w-full text-left border-collapse">
                                 <thead>
                                     <tr className="bg-slate-50">
@@ -681,6 +692,17 @@ const SerialListTab = ({ onOpen, onTransfer }) => {
                 maxWidth="max-w-lg"
             >
                 <div className="space-y-4">
+                    {/* The export holds the list's matches only (client, 2026-12-04: "search Laptop, export only the Laptop data"). */}
+                    {exportScope ? (
+                        <p className="text-sm font-semibold text-teal-800 bg-teal-50 border border-teal-100 rounded-2xl px-4 py-3">
+                            Only the serial numbers matching {exportScope} are exported
+                            {pagination.total ? <> ({pagination.total.toLocaleString('en-IN')} on screen now)</> : null}.
+                        </p>
+                    ) : (
+                        <p className="text-sm font-semibold text-slate-600 bg-slate-50 border border-slate-200 rounded-2xl px-4 py-3">
+                            No search or filter is set: every serial number of the selected branches is exported. Search first (for example "laptop") to export only those.
+                        </p>
+                    )}
                     <p className="text-sm font-semibold text-slate-600">
                         Select one or more branches. They go into one Excel file, with Asset Count and User Count included.
                         Only branches your account can access are shown.
@@ -860,7 +882,7 @@ const HistoryTab = ({ onOpen }) => {
                             ))}
                             {!rows.length && <MobileEmpty>{emptyText}</MobileEmpty>}
                         </MobileCardList>
-                        <div className="serial-desktop-table overflow-x-auto">
+                        <div className="serial-desktop-table sticky-head-table overflow-x-auto">
                             <table className="serial-list-compact w-full text-left border-collapse">
                                 <thead>
                                     <tr className="bg-slate-50">
@@ -1141,7 +1163,7 @@ const ActivityTab = ({ onOpen, assetId }) => {
                             ))}
                             {!rows.length && <MobileEmpty>{emptyText}</MobileEmpty>}
                         </MobileCardList>
-                        <div className="serial-desktop-table overflow-x-auto">
+                        <div className="serial-desktop-table sticky-head-table overflow-x-auto">
                             <table className="w-full text-left border-collapse">
                                 <thead>
                                     <tr className="bg-slate-50">
@@ -1930,7 +1952,7 @@ const BranchTransferList = ({ params, enabled, hasFilters, onPageChange, onOpen 
                 ))}
                 {!rows.length && <MobileEmpty>{emptyText}</MobileEmpty>}
             </MobileCardList>
-            <div className="serial-desktop-table overflow-x-auto">
+            <div className="serial-desktop-table sticky-head-table overflow-x-auto">
                 <table className="w-full text-left border-collapse">
                     <thead>
                         <tr className="bg-slate-50">

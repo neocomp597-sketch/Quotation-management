@@ -135,6 +135,17 @@ const buildCustomerQuery = async (req) => {
         }
     }
 
+    // Serial No Transfer's customer picker: a deleted employee's record is never offered (client,
+    // 2026-12-04). The record stays for their tickets and transfer history, but nothing can be
+    // given to a person who is no longer an employee.
+    if (String(req.query.excludeDeletedEmployees) === 'true') {
+        const EmployeeProfile = require('../models/EmployeeProfile');
+        const employeeIds = await EmployeeProfile.find({ companyId: req.user?.companyId })
+            .setOptions({ bypassBranch: true })
+            .distinct('_id');
+        query.$and = [...(query.$and || []), { $or: [{ employeeProfileId: null }, { employeeProfileId: { $in: employeeIds } }] }];
+    }
+
     return query;
 };
 
