@@ -1,5 +1,5 @@
 import React, { useState, useRef, useEffect, useMemo } from 'react';
-import { MdSearch, MdNotifications, MdLogout, MdMenu, MdSettings, MdCheck, MdInfoOutline, MdWbSunny, MdNightsStay, MdSync, MdExpandMore, MdExpandLess, MdStickyNote2 } from 'react-icons/md';
+import { MdPerson, MdSearch, MdNotifications, MdLogout, MdMenu, MdSettings, MdCheck, MdInfoOutline, MdWbSunny, MdNightsStay, MdSync, MdExpandMore, MdExpandLess, MdStickyNote2 } from 'react-icons/md';
 import { useNavigate, Link } from 'react-router-dom';
 import { notificationService, systemUpdateService, enquiryService } from '../services/api';
 import { toast } from 'react-toastify';
@@ -954,6 +954,9 @@ const Header = ({ sidebarOpen, toggleSidebar }) => {
                                         <p className="text-sm font-bold text-slate-900 dark:text-slate-100 truncate mt-1">{user?.email}</p>
                                     </div>
                                     <div className="p-1">
+                                        <Link to="/my-profile" onClick={() => setIsProfileOpen(false)} className="flex items-center gap-3 px-3 py-2.5 text-sm font-bold text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800 hover:text-primary-600 dark:hover:text-primary-400 rounded-xl transition-all">
+                                            <MdPerson size={18} /> My Profile
+                                        </Link>
                                         {/* In the header from 1024px up; phones and tablets have no room for them there. */}
                                         <button type="button" onClick={toggleTheme} className="lg:hidden w-full flex items-center gap-3 px-3 py-2.5 text-sm font-bold text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800 hover:text-primary-600 dark:hover:text-primary-400 rounded-xl transition-all">
                                             {isDarkMode ? <MdWbSunny size={18} /> : <MdNightsStay size={18} />} {isDarkMode ? 'Light Mode' : 'Dark Mode'}

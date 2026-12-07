@@ -35,6 +35,7 @@ const Meetings = lazy(() => import('./pages/Meetings'));
 const CreateMeeting = lazy(() => import('./pages/CreateMeeting'));
 const Salespersons = lazy(() => import('./pages/Salespersons'));
 const Settings = lazy(() => import('./pages/Settings'));
+const MyProfile = lazy(() => import('./pages/MyProfile'));
 const Attributes = lazy(() => import('./pages/Attributes'));
 const Simulations = lazy(() => import('./pages/Simulations'));
 const PlanningScreen = lazy(() => import('./pages/PlanningScreen'));
@@ -316,6 +317,8 @@ function App() {
             <Route path="/admin/landing-plans" element={<PermissionRoute adminOnly={true}><Layout><LandingPlanManager /></Layout></PermissionRoute>} />
             <Route path="/super-admin" element={<PermissionRoute superAdminOnly={true}><Layout><SuperAdmin /></Layout></PermissionRoute>} />
             <Route path="/system-updates" element={<PermissionRoute><Layout><SystemUpdates /></Layout></PermissionRoute>} />
+            {/* My Profile: every signed-in user's own record, so no screen permission. */}
+            <Route path="/my-profile" element={<PermissionRoute><Layout><MyProfile /></Layout></PermissionRoute>} />
 
             {/* Developer Portal Routes */}
             <Route path="/developer" element={<DeveloperLayout />}>

@@ -1,3 +1,4 @@
+const { requestedViewBranches } = require('../utils/viewBranches');
 const EmployeeProfile = require('../models/EmployeeProfile');
 const PayrollSettings = require('../models/PayrollSettings');
 const PayrollRun = require('../models/PayrollRun');
@@ -133,8 +134,24 @@ exports.getEmployees = async (req, res) => {
             });
         }
         
+        // ?branchIds: the branches chosen with the branch buttons (several at once, as in Serial No
+        // Transfer; client, 2026-12-06), each checked against the user's branches. The records of
+        // those branches replace the active branch's, with the same rule the active branch uses
+        // (home or assigned branch, or no branch at all).
+        const viewBranches = await requestedViewBranches(req);
+        if (viewBranches) {
+            const ids = viewBranches.map((branch) => branch._id);
+            andConditions.push({
+                $or: [
+                    { branchId: { $in: ids } },
+                    { assignedBranches: { $in: ids } },
+                    { branchId: null },
+                ]
+            });
+        }
+
         const query = andConditions.length > 0 ? { $and: andConditions } : {};
-        const queryOptions = (req.query.allBranches === 'true' || req.query.forReporting === 'true') ? { bypassBranch: true } : {};
+        const queryOptions = (viewBranches || req.query.allBranches === 'true' || req.query.forReporting === 'true') ? { bypassBranch: true } : {};
 
         // Photos are kept in the record as images (one is 700 KB) and were most of a 2 MB list that
         // pickers on many screens load; only screens that show them (?withPhotos=true) get them.
@@ -150,6 +167,7 @@ exports.getEmployees = async (req, res) => {
             .lean();
         res.json(employees);
     } catch (error) {
+        if (error.status) return res.status(error.status).json({ message: error.message, code: error.code });
         res.status(500).json({ message: 'Failed to load employees', error: error.message });
     }
 };

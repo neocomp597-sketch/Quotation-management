@@ -4,7 +4,7 @@ import { useAuth } from '../context/AuthContext';
 import { csmService, customerService, productService, voucherService, userService, importService, uploadService, invalidateApiCache } from '../services/api';
 import { formatDate } from '../utils/helpers';
 import { toast } from 'react-toastify';
-import { MdAdd, MdSearch, MdFilterList, MdArrowForward, MdEdit, MdDelete, MdPublish, MdFileDownload, MdInfoOutline, MdPhotoCamera, MdCloudUpload, MdPeople, MdAccountTree, MdCorporateFare, MdPrint } from 'react-icons/md';
+import { MdExpandLess, MdExpandMore, MdAdd, MdSearch, MdFilterList, MdArrowForward, MdEdit, MdDelete, MdPublish, MdFileDownload, MdInfoOutline, MdPhotoCamera, MdCloudUpload, MdPeople, MdAccountTree, MdCorporateFare, MdPrint } from 'react-icons/md';
 import PaginationControls from '../components/PaginationControls';
 import PortalDropdown from '../components/PortalDropdown';
 import Modal from '../components/Modal';
@@ -260,6 +260,14 @@ const CSMTickets = () => {
     };
     useEffect(() => () => clearTimeout(customerSearchTimerRef.current), []);
     const [priorities, setPriorities] = useState([]);
+    // Raise Ticket's Asset Information panel: open or collapsed, remembered on this device.
+    const [assetInfoOpen, setAssetInfoOpen] = useState(() => {
+        try { return localStorage.getItem('csm.assetInfoOpen') !== 'false'; } catch { return true; }
+    });
+    const toggleAssetInfo = () => setAssetInfoOpen((open) => {
+        try { localStorage.setItem('csm.assetInfoOpen', String(!open)); } catch { /* storage unavailable */ }
+        return !open;
+    });
     // The list's priority dropdown needs the priorities even when the create form was never opened.
     useEffect(() => {
         if (!canModifyTickets) return;
@@ -3161,8 +3169,18 @@ const CSMTickets = () => {
                             and look of its entry form (components/AssetEntryDetails), then its service status. */}
                         {assetSummary && (
                             <div className="md:col-span-2 lg:col-span-3 p-5 md:p-6 bg-white border border-slate-200 rounded-[2rem] space-y-5 shadow-sm animate-fade-in">
-                                <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-3">
-                                    <span className="text-xs font-black uppercase tracking-wider text-slate-700">🔎 Asset Information (Invoice Bulk Upload Entry)</span>
+                                <div className={`flex flex-wrap items-center justify-between gap-2 ${assetInfoOpen ? 'border-b border-slate-100 pb-3' : ''}`}>
+                                    {/* Collapsible (client, 2026-12-06); the choice is remembered on this device. */}
+                                    <button
+                                        type="button"
+                                        onClick={toggleAssetInfo}
+                                        aria-expanded={assetInfoOpen}
+                                        className="flex items-center gap-1.5 text-xs font-black uppercase tracking-wider text-slate-700 hover:text-primary-600"
+                                    >
+                                        {assetInfoOpen ? <MdExpandLess size={20} /> : <MdExpandMore size={20} />}
+                                        🔎 Asset Information (Invoice Bulk Upload Entry)
+                                        <span className="ml-1 text-[10px] font-bold normal-case tracking-normal text-slate-400">{assetInfoOpen ? 'Hide' : 'Show'}</span>
+                                    </button>
                                     <div className="flex gap-2">
                                         <span className={`px-2.5 py-0.5 rounded-full text-[10px] font-black uppercase tracking-wider border ${
                                             assetSummary.asset?.status === 'SOLD'
@@ -3182,6 +3200,7 @@ const CSMTickets = () => {
                                         </span>
                                     </div>
                                 </div>
+                                {assetInfoOpen && (<>
                                 <AssetEntryDetails asset={assetSummary.asset} />
                                 <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-3 pt-4 border-t border-slate-100 text-xs font-semibold text-slate-600">
                                     <div>
@@ -3213,6 +3232,7 @@ const CSMTickets = () => {
                                         <span className="text-slate-500">{assetSummary.ticketCounts?.closed || 0}</span>
                                     </div>
                                 </div>
+                                </>)}
                             </div>
                         )}
                         <div>

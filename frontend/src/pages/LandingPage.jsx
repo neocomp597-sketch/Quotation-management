@@ -539,7 +539,9 @@ const LandingPage = () => {
                         </div>
 
                         {/* Right Side Mockup + Live Floating Glass Cards */}
-                        <div className="relative lg:h-[600px] flex items-center justify-center">
+                        {/* Phones: the four cards sit in a 2 x 2 grid under the screenshot; from lg they float
+                            over its corners (client, 2026-12-06: they overlapped and were cut off on mobile). */}
+                        <div className="relative lg:h-[600px] flex flex-col lg:flex-row items-center justify-center">
                             {/* Main Dashboard Mockup */}
                             <div className="relative z-0 w-full max-w-2xl rounded-2xl overflow-hidden shadow-2xl border border-[#bbcabf]/30 bg-white">
                                 <img 
@@ -550,48 +552,51 @@ const LandingPage = () => {
                             </div>
 
                             {/* Floating Glassmorphic Cards */}
-                            <div className="absolute -top-4 -right-4 z-20 glass-card p-4 rounded-xl w-48 floating" style={{ animationDelay: '0s' }}>
+                            <div className="grid grid-cols-2 gap-3 w-full mt-5 lg:contents">
+                            <div className="relative lg:absolute lg:-top-4 lg:-right-4 z-20 glass-card p-3 sm:p-4 rounded-xl min-w-0 lg:w-48 floating" style={{ animationDelay: '0s' }}>
                                 <div className="flex items-center justify-between mb-2">
                                     <span className="text-[11px] font-semibold text-[#64748B] uppercase">Revenue</span>
                                     <span className="material-symbols-outlined text-[#006c49]">trending_up</span>
                                 </div>
-                                <div className="text-xl font-bold text-[#191c1e]">
+                                <div className="text-base sm:text-xl font-bold text-[#191c1e] truncate">
                                     <CounterItem targetValue={8450000} prefix="₹" intervalMs={1500} stepAmount={2500} className="font-bold" />
                                 </div>
                             </div>
 
-                            <div className="absolute top-1/2 -left-12 z-20 glass-card p-4 rounded-xl w-44 floating" style={{ animationDelay: '0.5s' }}>
+                            <div className="relative lg:absolute lg:top-1/2 lg:-left-12 z-20 glass-card p-3 sm:p-4 rounded-xl min-w-0 lg:w-44 floating" style={{ animationDelay: '0.5s' }}>
                                 <div className="flex items-center justify-between mb-2">
                                     <span className="text-[11px] font-semibold text-[#64748B] uppercase">Conversion</span>
                                     <span className="material-symbols-outlined text-[#006c49]">percent</span>
                                 </div>
-                                <div className="text-xl font-bold text-[#191c1e]">
+                                <div className="text-base sm:text-xl font-bold text-[#191c1e] truncate">
                                     <CounterItem targetValue={12.5} suffix="%" decimals={1} intervalMs={3000} stepAmount={0.1} className="font-bold" />
                                 </div>
                             </div>
 
-                            <div className="absolute bottom-12 -right-8 z-20 glass-card p-4 rounded-xl w-44 floating" style={{ animationDelay: '1s' }}>
+                            <div className="relative lg:absolute lg:bottom-12 lg:-right-8 z-20 glass-card p-3 sm:p-4 rounded-xl min-w-0 lg:w-44 floating" style={{ animationDelay: '1s' }}>
                                 <div className="flex items-center justify-between mb-2">
                                     <span className="text-[11px] font-semibold text-[#64748B] uppercase">New Clients</span>
                                     <span className="material-symbols-outlined text-[#006c49]">person_add</span>
                                 </div>
-                                <div className="text-xl font-bold text-[#191c1e]">
+                                <div className="text-base sm:text-xl font-bold text-[#191c1e] truncate">
                                     <CounterItem targetValue={1420} intervalMs={2000} stepAmount={1} className="font-bold" />
                                 </div>
                             </div>
 
-                            <div className="absolute -bottom-6 left-1/4 z-20 glass-card p-4 rounded-xl w-52 floating" style={{ animationDelay: '1.5s' }}>
+                            <div className="relative lg:absolute lg:-bottom-6 lg:left-1/4 z-20 glass-card p-3 sm:p-4 rounded-xl min-w-0 lg:w-52 floating" style={{ animationDelay: '1.5s' }}>
                                 <div className="flex items-center justify-between mb-2">
                                     <span className="text-[11px] font-semibold text-[#64748B] uppercase">Unpaid Quotes</span>
                                     <span className="material-symbols-outlined text-[#ba1a1a]">warning</span>
                                 </div>
-                                <div className="text-xl font-bold text-[#191c1e]">
+                                <div className="text-base sm:text-xl font-bold text-[#191c1e] truncate">
                                     <CounterItem targetValue={320000} prefix="₹" intervalMs={2500} stepAmount={500} className="font-bold" />
                                 </div>
                             </div>
 
-                            {/* Decorative Blur Background */}
-                            <div className="absolute -z-10 w-[120%] h-[120%] bg-[#006c49]/5 blur-3xl rounded-full"></div>
+                            </div>
+
+                            {/* Decorative Blur Background (wide screens; on phones it widened the page) */}
+                            <div className="hidden lg:block absolute -z-10 w-[120%] h-[120%] bg-[#006c49]/5 blur-3xl rounded-full"></div>
                         </div>
                     </div>
                 </section>

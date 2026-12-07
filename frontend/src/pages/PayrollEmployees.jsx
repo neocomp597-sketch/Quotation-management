@@ -16,11 +16,34 @@ import {
 import DateInput from '../components/DateInput';
 import usePermission from '../hooks/usePermission';
 import { useAuth } from '../context/AuthContext';
+import BranchChips from '../components/BranchChips';
 
 const PayrollEmployees = ({ isCreatePage, isEditPage }) => {
     const navigate = useNavigate();
     const { id: routeId } = useParams();
-    const { can, isAdmin, isSuperAdmin, activeBranchId } = useAuth();
+    const { can, isAdmin, isSuperAdmin, activeBranchId, user } = useAuth();
+    // The branches the list shows, chosen with the branch buttons as in Serial No Transfer (client,
+    // 2026-12-06): one or several of the user's own branches, kept in this browser tab until the
+    // working branch is changed. Only the working branch: the list as before (no ?branchIds).
+    const viewStorageKey = `employees:viewBranches:${user?._id || user?.id || ''}`;
+    const [viewBranchIds, setViewBranchIds] = useState(() => {
+        try {
+            const stored = JSON.parse(sessionStorage.getItem(viewStorageKey) || 'null');
+            if (stored && stored.workingBranchId === String(activeBranchId || '') && Array.isArray(stored.ids) && stored.ids.length) return stored.ids.map(String);
+        } catch { /* nothing kept */ }
+        return activeBranchId ? [String(activeBranchId)] : [];
+    });
+    const changeViewBranches = (ids) => {
+        setViewBranchIds(ids);
+        try { sessionStorage.setItem(viewStorageKey, JSON.stringify({ workingBranchId: String(activeBranchId || ''), ids })); } catch { /* not kept */ }
+    };
+    const keepAllowedViewBranches = (branchList) => {
+        const allowed = new Set(branchList.map((branch) => String(branch?._id || branch)));
+        const kept = viewBranchIds.filter((id) => allowed.has(id));
+        if (kept.length !== viewBranchIds.length) changeViewBranches(kept.length ? kept : (activeBranchId ? [String(activeBranchId)] : []));
+    };
+    const showsOtherBranches = viewBranchIds.length > 1 || (viewBranchIds.length === 1 && viewBranchIds[0] !== String(activeBranchId || ''));
+    const viewBranchParam = showsOtherBranches ? viewBranchIds.join(',') : '';
     const { canCreate, canModify, canDelete } = usePermission('payroll_employees');
     // Branch Transfer (Edit Employee): the branches this user may use, and the one picked.
     // Same rule as editing an employee on the server: administrators only.
@@ -156,6 +179,7 @@ const PayrollEmployees = ({ isCreatePage, isEditPage }) => {
             const params = {};
             if (statusFilter) params.status = statusFilter;
             if (branchFilter) params.branchId = branchFilter;
+            if (viewBranchParam) params.branchIds = viewBranchParam;
             if (search) params.search = search;
             
             // The list shows photos and fills the edit form (which saves the photo back), so it
@@ -168,7 +192,7 @@ const PayrollEmployees = ({ isCreatePage, isEditPage }) => {
             setAllEmployees(allRes.data || []);
         } catch (error) {
             console.error('Failed to load employee list', error);
-            toast.error('Failed to load employee list');
+            toast.error(error.response?.data?.message || 'Failed to load employee list');
         } finally {
             setLoading(false);
         }
@@ -176,7 +200,7 @@ const PayrollEmployees = ({ isCreatePage, isEditPage }) => {
 
     useEffect(() => {
         fetchEmployees();
-    }, [statusFilter, branchFilter, search]);
+    }, [statusFilter, branchFilter, search, viewBranchParam]);
 
     const fetchMasters = async () => {
         try {
@@ -768,7 +792,9 @@ const PayrollEmployees = ({ isCreatePage, isEditPage }) => {
             </div>
 
             {/* Filter Bar with View Mode Toggle */}
-            <div className="flex flex-col md:flex-row items-center justify-between gap-4 bg-white p-4 rounded-2xl border border-slate-100 shadow-sm">
+            <div className="bg-white p-4 rounded-2xl border border-slate-100 shadow-sm space-y-3">
+            <BranchChips multiple selected={viewBranchIds} onChange={changeViewBranches} onLoaded={keepAllowedViewBranches} />
+            <div className="flex flex-col md:flex-row items-center justify-between gap-4">
                 <div className="flex-1 relative w-full">
                     <MdSearch className="absolute left-3.5 top-3.5 text-slate-400" size={20} />
                     <input
@@ -823,6 +849,7 @@ const PayrollEmployees = ({ isCreatePage, isEditPage }) => {
                         </button>
                     </div>
                 </div>
+            </div>
             </div>
 
             {/* Employee Register Content (List / Card View) */}

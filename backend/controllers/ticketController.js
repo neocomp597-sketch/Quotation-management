@@ -107,7 +107,7 @@ exports.createTicket = async (req, res) => {
         delete ticketBody.priorityName;
         if (ticketBody.status === 'Closed') return res.status(403).json(CLOSE_VIA_SERVICE_VISIT);
 
-        // ── Requirement: Prevent Duplicate Ticket Creation for Same Product Serial No. ──
+        // The serial of the linked asset, for the sold-product check below.
         let targetSerialNo = (ticketBody.serialNumber || ticketBody.productSerialNo || '').trim();
         let targetAssetId = ticketBody.assetId || null;
 
@@ -122,7 +122,7 @@ exports.createTicket = async (req, res) => {
                     }
                 }
             } catch (err) {
-                console.error('Error fetching asset for duplicate check:', err);
+                console.error('Error fetching the asset of the ticket:', err);
             }
         }
 
@@ -163,31 +163,8 @@ exports.createTicket = async (req, res) => {
             console.error('Error validating sold status for ticket creation:', err);
         }
 
-        if (targetSerialNo || targetAssetId) {
-            const queryConditions = [];
-            if (targetAssetId) {
-                queryConditions.push({ assetId: targetAssetId });
-            }
-            if (targetSerialNo) {
-                queryConditions.push({ serialNumber: targetSerialNo });
-            }
-
-            if (queryConditions.length > 0) {
-                // One active ticket per serial in the whole company, whichever branch raised it.
-                const activeTicket = await Ticket.findOne({
-                    companyId,
-                    $or: queryConditions,
-                    status: { $nin: ['Closed', 'Cancelled'] }
-                }).setOptions(CROSS_BRANCH).lean();
-
-                if (activeTicket) {
-                    const displaySerial = targetSerialNo || 'selected Product Serial No.';
-                    return res.status(400).json({
-                        message: `An active ticket (${activeTicket.ticketNo}) in status '${activeTicket.status}' already exists for Product Serial No. "${displaySerial}". A new ticket cannot be created until the existing ticket is closed.`
-                    });
-                }
-            }
-        }
+        // Several tickets may be open on one serial at the same time (client, 2026-12-06): each is
+        // scheduled, visited and closed on its own, whatever the other tickets of the serial are doing.
 
         // Clean empty string or invalid ObjectId values for optional ObjectId fields to avoid Cast to ObjectId errors
         const optionalObjectIdFields = ['contactId', 'contactDesignationId', 'productId', 'assetId', 'invoiceId', 'categoryId', 'typeId', 'problemId', 'assignedTeamId', 'assignedEngineerId', 'assignedSalespersonId'];

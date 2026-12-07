@@ -898,6 +898,21 @@ export const footerPageService = {
   update: (slug, data) => api.put(`/footer-pages/${slug}`, data),
 };
 
+// My Profile (header > My Profile): the signed-in user's own details, photo, leaves and documents.
+export const myProfileService = {
+  get: () => api.get("/my-profile", { cache: false }),
+  setPhoto: (photo) => api.put("/my-profile/photo", { photo }),
+  getLeaves: (params = {}) => api.get("/my-profile/leaves", { params, cache: false }),
+  applyLeave: (data) => api.post("/my-profile/leaves", data),
+  cancelLeave: (id) => api.post(`/my-profile/leaves/${id}/cancel`),
+  getTeamLeaves: () => api.get("/my-profile/team-leaves", { cache: false }),
+  decideTeamLeave: (id, data) => api.post(`/my-profile/team-leaves/${id}/decision`, data),
+  getDocuments: () => api.get("/my-profile/documents", { cache: false }),
+  uploadDocument: (data) => api.post("/my-profile/documents", data),
+  downloadDocument: (id) => api.get(`/my-profile/documents/${id}/download`, { responseType: "blob", cache: false }),
+  deleteDocument: (id) => api.delete(`/my-profile/documents/${id}`),
+};
+
 export const payrollService = {
   // Employee Profiles
   getEmployees: (params) => api.get("/payroll/employees", { params }),
