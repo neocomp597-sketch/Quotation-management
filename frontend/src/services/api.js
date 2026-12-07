@@ -1056,6 +1056,7 @@ export const csmService = {
   createTicket: (data) => api.post("/csm/tickets", data),
   updateTicket: (id, data) => api.put(`/csm/tickets/${id}`, data),
   getTicketBranchOptions: () => api.get('/csm/tickets/branch-options', { cache: false }),
+  getTeamMembers: () => api.get("/csm/tickets/team-members", { cache: false }),
   assignTicket: (id, data) => api.patch(`/csm/tickets/${id}/assign`, data),
   updateTicketStatus: (id, status, isFirstCallResolved) => api.patch(`/csm/tickets/${id}/status`, { status, isFirstCallResolved }),
   getReportData: (params = {}) => api.get("/csm/reports", { params }),

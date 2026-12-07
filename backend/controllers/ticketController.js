@@ -510,6 +510,46 @@ const loadHierarchyUserAndStaffIds = async (user) => {
     };
 };
 
+/** A user's own tickets: raised by them, or assigned to their engineer or salesperson record. */
+const personTicketConditions = async (companyId, userId) => {
+    const person = await User.findOne({ _id: userId, companyId }).select('email').lean();
+    const email = String(person?.email || '').toLowerCase().trim();
+    const Engineer = require('../models/Engineer');
+    const Salesperson = require('../models/Salesperson');
+    const [engineers, salespeople] = email
+        ? await Promise.all([
+            Engineer.find({ companyId, email }).select('_id').lean(),
+            Salesperson.find({ companyId, email }).select('_id').lean()
+        ])
+        : [[], []];
+    const conditions = [{ createdBy: new mongoose.Types.ObjectId(userId) }];
+    if (engineers.length) {
+        const ids = engineers.map(e => e._id);
+        conditions.push({ assignedEngineerId: { $in: ids } }, { assignedEngineerIds: { $in: ids } });
+    }
+    if (salespeople.length) conditions.push({ assignedSalespersonId: { $in: salespeople.map(sp => sp._id) } });
+    return conditions;
+};
+
+/**
+ * GET /csm/tickets/team-members: the people who report to the user (directly or further down, main or
+ * sub Reporting To), for My Team Tickets' Team Member filter. Users with a login only, by name.
+ */
+exports.getTeamMembers = async (req, res) => {
+    try {
+        const { teamUserIds } = await getHierarchyUserAndStaffIds(req.user);
+        if (!teamUserIds.length) return res.json({ members: [] });
+        const members = await User.find({ _id: { $in: teamUserIds }, companyId: req.user.companyId })
+            .setOptions({ bypassBranch: true })
+            .select('name email isActive')
+            .sort({ name: 1 })
+            .lean();
+        res.json({ members: members.map(m => ({ _id: m._id, name: m.name || m.email, email: m.email || '' })) });
+    } catch (error) {
+        res.status(500).json({ message: 'Could not load your team', error: error.message });
+    }
+};
+
 /** Tickets raised by or assigned to the user or anyone reporting to them. */
 const hierarchyTicketCondition = (hierarchyInfo) => {
     const allUserObjIds = [...hierarchyInfo.selfUserIds, ...hierarchyInfo.teamUserIds].map(id => new mongoose.Types.ObjectId(id));
@@ -632,6 +672,16 @@ exports.getTickets = async (req, res) => {
             }
             andConditions.push({ $or: myOr });
         } else if (tab === 'team') {
+            // ?teamMember=<user id>: one person of the team (My Team Tickets' Team Member filter,
+            // client 2026-12-07): the tickets they raised or are assigned to. Only someone in the
+            // user's own team can be picked.
+            const teamMember = String(req.query.teamMember || '').trim();
+            if (teamMember) {
+                if (!hierarchyInfo.teamUserIds.includes(teamMember)) {
+                    return res.status(403).json({ message: 'This person is not in your team.' });
+                }
+                andConditions.push({ $or: await personTicketConditions(companyId, teamMember) });
+            }
             const teamUserObjIds = hierarchyInfo.teamUserIds.map(id => new mongoose.Types.ObjectId(id));
             const teamOr = [];
             if (teamUserObjIds.length > 0) {

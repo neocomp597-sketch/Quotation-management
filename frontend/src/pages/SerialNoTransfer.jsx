@@ -1,6 +1,6 @@
 import React, { createContext, useContext, useEffect, useRef, useState } from 'react';
 import { useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom';
-import { MdSearch, MdSwapHoriz, MdVisibility, MdArrowBack, MdPersonAdd, MdHistory, MdCheckCircle, MdFileDownload, MdAdd, MdClose, MdArrowForward, MdStore, MdExpandMore, MdFilterList, MdSync } from 'react-icons/md';
+import { MdSearch, MdSwapHoriz, MdVisibility, MdArrowBack, MdPersonAdd, MdHistory, MdCheckCircle, MdFileDownload, MdAdd, MdClose, MdArrowForward, MdStore, MdExpandMore, MdFilterList, MdSync, MdConfirmationNumber } from 'react-icons/md';
 import { toast } from 'react-toastify';
 import { serialTransferService, customerService, csmService, mgrService, authService } from '../services/api';
 import AssetActivityLog from '../components/AssetActivityLog';
@@ -431,6 +431,11 @@ const downloadErrorMessage = async (err, fallback) => {
 
 const SerialListTab = ({ onOpen, onTransfer }) => {
     const { canModify } = usePermission('master_serial_transfer');
+    // Raise Ticket, as in My Assets (client, 2026-12-07): opens a new Customer Service ticket for the
+    // serial, filled from it; for users who may create tickets.
+    const { canCreate: canRaiseTicket } = usePermission('csm_tickets');
+    const navigate = useNavigate();
+    const raiseTicket = (row) => navigate(`/csm/tickets?raiseFor=${encodeURIComponent(row.serialNumber)}`);
     const [search, setSearch] = useStoredState('list.search', '');
     const [field, setField] = useStoredState('list.field', '');
     const [status, setStatus] = useStoredState('list.assetStatus', '');
@@ -621,6 +626,11 @@ const SerialListTab = ({ onOpen, onTransfer }) => {
                                                 <MdSwapHoriz size={16} /> Transfer
                                             </button>
                                         )}
+                                        {canRaiseTicket && (
+                                            <button type="button" onClick={() => raiseTicket(row)} className="inline-flex items-center gap-1 px-3 py-2 rounded-xl border border-slate-200 bg-white text-amber-600 font-black uppercase text-[10px] tracking-widest">
+                                                <MdConfirmationNumber size={16} /> Raise Ticket
+                                            </button>
+                                        )}
                                     </MobileCardActions>
                                 </MobileCard>
                             ))}
@@ -667,6 +677,11 @@ const SerialListTab = ({ onOpen, onTransfer }) => {
                                                 {canModify && canTransfer(row.status) && (
                                                     <button type="button" title={isSold(row.status) ? 'Transfer to another customer' : 'Transfer to another customer (status becomes Sold)'} aria-label={`Transfer ${row.serialNumber}`} onClick={(e) => { e.stopPropagation(); onTransfer(row._id, 'transfer'); }} className="p-2 text-primary-600 hover:bg-primary-50 rounded-lg transition-all">
                                                         <MdSwapHoriz size={18} />
+                                                    </button>
+                                                )}
+                                                {canRaiseTicket && (
+                                                    <button type="button" title="Raise ticket" aria-label={`Raise ticket for ${row.serialNumber}`} onClick={(e) => { e.stopPropagation(); raiseTicket(row); }} className="p-2 text-amber-600 hover:bg-amber-50 rounded-lg transition-all">
+                                                        <MdConfirmationNumber size={18} />
                                                     </button>
                                                 )}
                                             </td>

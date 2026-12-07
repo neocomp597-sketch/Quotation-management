@@ -25,6 +25,7 @@ router.post('/tickets', protect, ticketController.createTicket);
 router.get('/tickets/customers', protect, withBranchView, ticketController.getTicketCustomers);
 router.get('/tickets/customer-options', protect, ticketController.getTicketCustomerOptions);
 router.get('/tickets/branch-options', protect, ticketController.getTicketBranchOptions);
+router.get('/tickets/team-members', protect, ticketController.getTeamMembers);
 router.get('/tickets', protect, withBranchView, ticketController.getTickets);
 router.get('/tickets/:id', protect, ticketController.getTicketById);
 router.put('/tickets/:id', protect, ticketController.updateTicket);

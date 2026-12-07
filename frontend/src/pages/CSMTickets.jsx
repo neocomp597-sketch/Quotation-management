@@ -37,6 +37,8 @@ const EXPORT_MAX_PAGES = 500;
 const ticketListInfo = (t) => ({
     isManual: Boolean(t.isManual || t.manualInvoiceNo || (t.description && t.description.includes('--- Uploaded Images ---'))),
     invoiceNo: t.invoiceId?.voucherNumber || t.invoiceId?.invoiceNumber || t.manualInvoiceNo || 'N/A',
+    // The list shows the Product Name where it showed the Invoice No. (client, 2026-12-07).
+    productName: t.productId?.productName || t.manualProductName || 'N/A',
     productSrNo: t.assetId?.serialNumber || t.serialNumber || 'N/A'
 });
 
@@ -201,9 +203,30 @@ const CSMTickets = () => {
     
     // Pagination & Filter States
     const [page, setPage] = useState(1);
-    const [totalPages, setTotalPages] = useState(1);
+    const [, setTotalPages] = useState(1);
+    // Next / previous page and rows per page under the list (client, 2026-12-07: the bar was never
+    // shown, so only the first page of tickets could be seen).
+    const [pagination, setPagination] = useState(null);
+    const [pageSize, setPageSize] = useState(() => {
+        try { return Number(localStorage.getItem('csm.ticketsPageSize')) || 25; } catch { return 25; }
+    });
+    const changePageSize = (size) => {
+        setPageSize(size);
+        setPage(1);
+        try { localStorage.setItem('csm.ticketsPageSize', String(size)); } catch { /* not kept */ }
+    };
     const [search, setSearch] = useState('');
-    const [filterStatus, setFilterStatus] = useState(searchParams.get('status') || '');
+    // Opened without a status, the register lists the tickets still open (client, 2026-12-07); a
+    // dashboard card's own filter (created / resolved today, unassigned, SLA breached, a customer)
+    // keeps every status, as the card counted. "All Statuses" picked by hand is kept as status=all.
+    const statusFromUrl = (params) => {
+        const status = params.get('status');
+        if (status === 'all') return '';
+        if (status !== null) return status;
+        const cardFilter = ['unassigned', 'slaBreached', 'resolvedOn', 'createdOn', 'customerId'].some((key) => params.get(key));
+        return cardFilter ? '' : 'open_tickets';
+    };
+    const [filterStatus, setFilterStatus] = useState(() => statusFromUrl(searchParams));
     // The status picked is kept in the URL too (client, 2026-11-26: it must stay applied until
     // changed by hand), so it survives a tab switch, a new ticket and coming back from a ticket's details.
     const applyStatusFilter = (status) => {
@@ -211,8 +234,7 @@ const CSMTickets = () => {
         setPage(1);
         setSearchParams((previous) => {
             const next = new URLSearchParams(previous);
-            if (status) next.set('status', status);
-            else next.delete('status');
+            next.set('status', status || 'all');
             // A status in the URL would otherwise count as a metric filter and change the default tab
             if (!next.has('tab')) next.set('tab', activeTab);
             return next;
@@ -221,6 +243,9 @@ const CSMTickets = () => {
     const [filterPriority, setFilterPriority] = useState('');
     const [filterInvoiceType, setFilterInvoiceType] = useState('');
     const [filterCustomer, setFilterCustomer] = useState('');
+    // My Team Tickets: the people who report to the user, and the one picked (all when empty).
+    const [teamMembers, setTeamMembers] = useState([]);
+    const [filterTeamMember, setFilterTeamMember] = useState('');
     // A Customer Service Analytics card opens the register on the tickets it counted: its branches and MGR 1.
     const branchView = searchParams.get('branchView') || '';
     const viewMgr1 = searchParams.get('mgr1') || '';
@@ -260,14 +285,11 @@ const CSMTickets = () => {
     };
     useEffect(() => () => clearTimeout(customerSearchTimerRef.current), []);
     const [priorities, setPriorities] = useState([]);
-    // Raise Ticket's Asset Information panel: open or collapsed, remembered on this device.
-    const [assetInfoOpen, setAssetInfoOpen] = useState(() => {
-        try { return localStorage.getItem('csm.assetInfoOpen') !== 'false'; } catch { return true; }
-    });
-    const toggleAssetInfo = () => setAssetInfoOpen((open) => {
-        try { localStorage.setItem('csm.assetInfoOpen', String(!open)); } catch { /* storage unavailable */ }
-        return !open;
-    });
+    // Raise Ticket: the Asset Information panel and the contact / priority / complaint section under
+    // it start collapsed (client, 2026-12-07); a required field left empty there opens its section.
+    const [assetInfoOpen, setAssetInfoOpen] = useState(false);
+    const toggleAssetInfo = () => setAssetInfoOpen((open) => !open);
+    const [ticketDetailsOpen, setTicketDetailsOpen] = useState(false);
     // The list's priority dropdown needs the priorities even when the create form was never opened.
     useEffect(() => {
         if (!canModifyTickets) return;
@@ -668,6 +690,9 @@ const CSMTickets = () => {
         if (filterCustomer) {
             queryParams.customerId = filterCustomer;
         }
+        if (activeTab === 'team' && filterTeamMember) {
+            queryParams.teamMember = filterTeamMember;
+        }
         if (searchParams.get('unassigned') === 'true') {
             queryParams.unassigned = 'true';
         }
@@ -696,10 +721,11 @@ const CSMTickets = () => {
         const requestNo = ++ticketRequestRef.current;
         setLoading(true);
         try {
-            const res = await csmService.getTickets({ ...ticketListParams(), page, limit: 10 });
+            const res = await csmService.getTickets({ ...ticketListParams(), page, limit: pageSize });
             if (requestNo !== ticketRequestRef.current) return;
             setTickets(res.data?.data || []);
             setTotalPages(res.data?.pagination?.pages || 1);
+            setPagination(res.data?.pagination || null);
         } catch (error) {
             if (requestNo === ticketRequestRef.current) toast.error('Failed to load tickets');
         } finally {
@@ -834,15 +860,21 @@ const CSMTickets = () => {
 
     // A status in the URL (a dashboard card, a tab switch, Back) is the status applied
     useEffect(() => {
-        const urlStatus = searchParams.get('status');
-        if (urlStatus !== null) {
-            setFilterStatus(urlStatus);
-        }
+        setFilterStatus(statusFromUrl(searchParams));
+        // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [searchParams]);
 
     useEffect(() => {
+        if (activeTab !== 'team' || teamMembers.length) return;
+        csmService.getTeamMembers()
+            .then((res) => setTeamMembers(Array.isArray(res.data?.members) ? res.data.members : []))
+            .catch(() => {});
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [activeTab]);
+
+    useEffect(() => {
         fetchTickets();
-    }, [page, filterStatus, filterPriority, filterInvoiceType, filterCustomer, activeTab, branchView, viewMgr1]);
+    }, [page, pageSize, filterStatus, filterPriority, filterInvoiceType, filterCustomer, filterTeamMember, activeTab, branchView, viewMgr1]);
 
     // The search applies as the user types (client, 2026-12-03: "filter is not working": it used to
     // wait for Enter), after a short pause, from the first page.
@@ -865,7 +897,7 @@ const CSMTickets = () => {
         };
         window.addEventListener('onCrmSocketUpdate', handleRealtimeUpdate);
         return () => window.removeEventListener('onCrmSocketUpdate', handleRealtimeUpdate);
-    }, [page, filterStatus, filterPriority, filterInvoiceType, filterCustomer, activeTab, branchView, viewMgr1]);
+    }, [page, pageSize, filterStatus, filterPriority, filterInvoiceType, filterCustomer, filterTeamMember, activeTab, branchView, viewMgr1]);
 
     useEffect(() => {
         fetchTicketCustomers();
@@ -1305,10 +1337,12 @@ const CSMTickets = () => {
             return;
         }
         if (!ticketBranch) {
+            setTicketDetailsOpen(true);
             toast.error('Branch is required');
             return;
         }
         if (!formData.priorityId) {
+            setTicketDetailsOpen(true);
             toast.error('Priority is required');
             return;
         }
@@ -1644,6 +1678,8 @@ const CSMTickets = () => {
     // New Ticket: an empty standard form; with a serial number (Own Assets' Raise ticket) it is
     // looked up at once, filling the customer and product as choosing it in the form does.
     const openNewTicket = (serialNumber = '') => {
+        setAssetInfoOpen(false);
+        setTicketDetailsOpen(false);
         const lowPriority = priorities.find(p => p.name?.toLowerCase() === 'low');
         const form = {
             customerId: '',
@@ -2657,6 +2693,22 @@ const CSMTickets = () => {
 
                 {!isFilterCollapsed && (
                     <div className="flex flex-wrap items-center gap-3 animate-fade-in">
+                        {/* Team Member (My Team Tickets, client 2026-12-07): one person of the manager's team. */}
+                        {activeTab === 'team' && teamMembers.length > 0 && (
+                            <div className="flex items-center gap-2 bg-slate-50 border border-slate-100 rounded-2xl px-4 py-1">
+                                <MdPeople className="text-slate-400" />
+                                <span className="text-xs font-black uppercase tracking-wider text-slate-400">Team Member</span>
+                                <SearchableSelect
+                                    options={teamMembers.map(m => ({ value: String(m._id), label: m.name }))}
+                                    value={filterTeamMember}
+                                    onChange={(val) => { setFilterTeamMember(val || ''); setPage(1); }}
+                                    placeholder={`All (${teamMembers.length})`}
+                                    inputClass="bg-transparent border-none outline-none text-xs font-bold text-slate-700 cursor-pointer flex items-center gap-1 max-w-[180px] truncate"
+                                    menuClass="w-64"
+                                />
+                            </div>
+                        )}
+
                         {/* Customer Filter */}
                         <div className="flex items-center gap-2 bg-slate-50 border border-slate-100 rounded-2xl px-4 py-1">
                             <MdFilterList className="text-slate-400" />
@@ -2731,7 +2783,7 @@ const CSMTickets = () => {
                         {/* Below 768px the table is hidden (serial-desktop-table) and each ticket is a card. */}
                         <MobileCardList>
                             {tickets.map((t) => {
-                                const { isManual, invoiceNo, productSrNo } = ticketListInfo(t);
+                                const { isManual, productName, productSrNo } = ticketListInfo(t);
                                 return (
                                     <MobileCard key={t._id} onClick={() => openTicket(t)}>
                                         <MobileCardHead
@@ -2757,7 +2809,7 @@ const CSMTickets = () => {
                                                     className="inline-block px-2 py-0.5 rounded-full text-xs font-bold text-white" />
                                             </MobileField>
                                             <MobileField label="Created By">{t.createdBy?.name || '-'}</MobileField>
-                                            <MobileField label="Invoice No.">{invoiceNo}</MobileField>
+                                            <MobileField label="Product Name">{productName}</MobileField>
                                             <MobileField label="Product Sr. No.">{productSrNo}</MobileField>
                                         </MobileFields>
                                         <MobileCardActions>
@@ -2788,7 +2840,7 @@ const CSMTickets = () => {
                                         <th className="px-2.5 py-3">Priority</th>
                                         <th className="px-2.5 py-3">Customer & Contact</th>
                                         <th className="px-2.5 py-3">Subject</th>
-                                        <th className="px-2.5 py-3">Invoice No.</th>
+                                        <th className="px-2.5 py-3">Product Name</th>
                                         <th className="px-2.5 py-3">Product Sr. No.</th>
                                         <th className="px-2.5 py-3 lg:sticky lg:right-[8.5rem] bg-slate-50 lg:shadow-[-6px_0_6px_-6px_rgba(15,23,42,0.15)]">Created By</th>
                                         <th className="w-[8.5rem] min-w-[8.5rem] px-2 py-3 text-center whitespace-nowrap lg:sticky lg:right-0 bg-slate-50">Action</th>
@@ -2796,13 +2848,7 @@ const CSMTickets = () => {
                                 </thead>
                                 <tbody className="divide-y divide-slate-50 text-sm font-semibold text-slate-700">
                                     {tickets.map((t) => {
-                                        const { isManual, invoiceNo, productSrNo } = ticketListInfo(t);
-                                        // A long invoice number breaks only after a "/" (never inside "STN-1327"); <wbr> is
-                                        // not copied with the text. Numbers without a "/" wrap normally.
-                                        const invoiceParts = !invoiceNo.includes('/') || invoiceNo === 'N/A' ? invoiceNo
-                                            : invoiceNo.split('/').flatMap((part, i, all) => (i < all.length - 1
-                                                ? [<span key={`p${i}`} className="whitespace-nowrap">{part}/</span>, <wbr key={`w${i}`} />]
-                                                : [<span key={`p${i}`} className="whitespace-nowrap">{part}</span>]));
+                                        const { isManual, productName, productSrNo } = ticketListInfo(t);
                                         return (
                                             <tr key={t._id} className="hover:bg-slate-50/50 transition-colors">
                                                 <td className="pl-3 pr-2.5 py-3">
@@ -2843,12 +2889,9 @@ const CSMTickets = () => {
                                                     <p className="min-w-[6.75rem] max-w-[15rem] line-clamp-3 break-words leading-snug" title={t.issueTitle}>{t.issueTitle}</p>
                                                 </td>
                                                 <td className="px-2.5 py-3">
-                                                    {/* At least ~3 lines' width, so a long number is not squeezed into 5-6 lines */}
-                                                    <div className="min-w-[8rem]">
-                                                        <span className="inline-block max-w-[11rem] px-2 py-1 rounded-lg text-xs font-mono font-bold leading-snug break-words bg-slate-100 text-slate-700 border border-slate-200">
-                                                            {invoiceParts}
-                                                        </span>
-                                                    </div>
+                                                    <p className="min-w-[8rem] max-w-[13rem] text-[13px] font-bold text-slate-800 leading-snug break-words line-clamp-3" title={productName}>
+                                                        {productName}
+                                                    </p>
                                                 </td>
                                                 <td className="px-2.5 py-3 whitespace-nowrap">
                                                     <span className="px-1.5 py-1 rounded-lg text-[11px] font-mono font-bold bg-teal-50 text-teal-700 border border-teal-200">
@@ -2887,9 +2930,11 @@ const CSMTickets = () => {
                             </table>
                         </div>
                         <PaginationControls
-                            page={page}
-                            totalPages={totalPages}
+                            className="px-4 py-3"
+                            pagination={pagination}
                             onPageChange={(p) => setPage(p)}
+                            pageSizeOptions={[10, 25, 50, 100]}
+                            onPageSizeChange={changePageSize}
                         />
                     </div>
                 )}
@@ -3170,7 +3215,7 @@ const CSMTickets = () => {
                         {assetSummary && (
                             <div className="md:col-span-2 lg:col-span-3 p-5 md:p-6 bg-white border border-slate-200 rounded-[2rem] space-y-5 shadow-sm animate-fade-in">
                                 <div className={`flex flex-wrap items-center justify-between gap-2 ${assetInfoOpen ? 'border-b border-slate-100 pb-3' : ''}`}>
-                                    {/* Collapsible (client, 2026-12-06); the choice is remembered on this device. */}
+                                    {/* Collapsible (client, 2026-12-06), collapsed when the form opens (2026-12-07). */}
                                     <button
                                         type="button"
                                         onClick={toggleAssetInfo}
@@ -3235,6 +3280,32 @@ const CSMTickets = () => {
                                 </>)}
                             </div>
                         )}
+                        {/* Branch, source, contact, problem, priority and complaint type: collapsed when the
+                            form opens (client, 2026-12-07); the heading shows what is chosen. */}
+                        <div className="md:col-span-2 lg:col-span-3 p-5 md:p-6 bg-white border border-slate-200 rounded-[2rem] shadow-sm">
+                            <button
+                                type="button"
+                                onClick={() => setTicketDetailsOpen((open) => !open)}
+                                aria-expanded={ticketDetailsOpen}
+                                className="w-full flex flex-wrap items-center gap-x-3 gap-y-1 text-left"
+                            >
+                                <span className="flex items-center gap-1.5 text-xs font-black uppercase tracking-wider text-slate-700 hover:text-primary-600">
+                                    {ticketDetailsOpen ? <MdExpandLess size={20} /> : <MdExpandMore size={20} />}
+                                    Branch, Contact, Priority &amp; Complaint Details
+                                </span>
+                                <span className="text-[10px] font-bold text-slate-400">{ticketDetailsOpen ? 'Hide' : 'Show'}</span>
+                                {!ticketDetailsOpen && (
+                                    <span className="text-[11px] font-semibold text-slate-500 truncate">
+                                        {[
+                                            ticketBranchOptions.branches.find(b => String(b._id) === String(ticketBranch))?.name,
+                                            selectedPriorityInfo?.name && `Priority: ${selectedPriorityInfo.name}`,
+                                            formData.contactPhone && `Phone: ${formData.contactPhone}`,
+                                        ].filter(Boolean).join(' · ')}
+                                    </span>
+                                )}
+                            </button>
+                            {ticketDetailsOpen && (
+                            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5 mt-5">
                         <div>
                             <label className="block text-[10px] font-black text-slate-400 uppercase tracking-widest mb-1">Branch *</label>
                             <SearchableSelect
@@ -3425,6 +3496,9 @@ const CSMTickets = () => {
                             labelClass="block text-[10px] font-black text-slate-400 uppercase tracking-widest mb-1"
                             firstClassName="lg:col-start-1"
                         />
+                            </div>
+                            )}
+                        </div>
 
                         <div className="md:col-span-2">
                             <label className="block text-[10px] font-black text-slate-400 uppercase tracking-widest mb-1">Subject *</label>

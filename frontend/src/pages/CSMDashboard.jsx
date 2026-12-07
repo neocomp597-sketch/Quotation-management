@@ -112,7 +112,7 @@ const CSMDashboard = () => {
     ].filter(Boolean).map((part) => `&${part}`).join('');
     const cardRows = [
         [
-            { label: 'Total', value: m.total, color: 'from-slate-500 to-slate-700', link: `/csm/tickets?tab=all${view}` },
+            { label: 'Total', value: m.total, color: 'from-slate-500 to-slate-700', link: `/csm/tickets?status=all&tab=all${view}` },
             { label: 'Open', value: m.open, color: 'from-teal-500 to-emerald-600', link: `/csm/tickets?status=open_tickets&tab=all${view}` },
             { label: 'Closed', value: m.closed, color: 'from-emerald-500 to-teal-600', link: `/csm/tickets?status=closed_tickets&tab=all${view}` },
             { label: 'Unassigned', value: m.unassigned, color: 'from-purple-500 to-primary-600', link: `/csm/tickets?unassigned=true&tab=all${view}` },
