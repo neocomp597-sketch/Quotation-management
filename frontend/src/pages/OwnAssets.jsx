@@ -11,7 +11,6 @@ import SearchableSelect from '../components/SearchableSelect';
 import DateInput from '../components/DateInput';
 import { AssetLogModal } from '../components/EmployeeAssets';
 import { MobileCard, MobileCardActions, MobileCardHead, MobileCardList, MobileEmpty, MobileField, MobileFields } from '../components/SerialMobileCards';
-import { formatDate } from '../utils/helpers';
 
 /**
  * Own Assets: company items (Invoice Bulk Upload serial numbers such as laptops) held by the user
@@ -530,40 +529,39 @@ const OwnAssets = ({ view: viewKey = 'mine' }) => {
                                 <table className="w-full text-left">
                                     <thead className="bg-slate-50/60 border-b border-slate-100">
                                         <tr>
-                                            <th className={thClass}>Serial No.</th>
-                                            <th className={thClass}>Asset</th>
-                                            <th className={thClass}>Current User</th>
+                                            {/* Sr No, Serial No, Product, Branch, Current User, Action (client, 2026-12-07:
+                                                the columns of Serial No Transfer's list without Asset No and invoice). */}
+                                            <th className={thClass}>Sr No</th>
+                                            <th className={thClass}>Serial No</th>
+                                            <th className={thClass}>Product</th>
                                             <th className={thClass}>Branch</th>
-                                            <th className={thClass}>Status</th>
-                                            <th className={thClass}>Since</th>
-                                            <th className={thClass}>Actions</th>
+                                            <th className={thClass}>Current User</th>
+                                            <th className={thClass}>Action</th>
                                         </tr>
                                     </thead>
                                     <tbody className="divide-y divide-slate-100">
                                         {shown.length === 0 && (
                                             <tr>
-                                                <td colSpan={7} className="p-10 text-center text-sm text-slate-500">
+                                                <td colSpan={6} className="p-10 text-center text-sm text-slate-500">
                                                     {result?.message && <MdInfoOutline className="inline mr-1.5 -mt-0.5 text-slate-400" size={16} />}
                                                     {emptyText}
                                                 </td>
                                             </tr>
                                         )}
-                                        {shown.map((asset) => (
+                                        {shown.map((asset, index) => (
                                             <tr key={asset._id} className="hover:bg-slate-50/60">
+                                                <td className="p-4 align-top text-sm text-slate-400">{index + 1}</td>
                                                 <td className="p-4 align-top">
-                                                    <p className="text-sm font-black text-slate-900 font-mono whitespace-nowrap">{asset.serialNumber}</p>
-                                                    {asset.assetNo && <p className="text-[11px] font-bold text-slate-400">Asset No {asset.assetNo}</p>}
+                                                    <p className="text-sm font-black text-slate-900 whitespace-nowrap">{asset.serialNumber}</p>
                                                 </td>
                                                 <td className="p-4 align-top max-w-xs">
-                                                    <p className="text-sm font-semibold text-slate-800 break-words">{asset.productName || '-'}</p>
-                                                    {asset.productCode && <p className="text-[11px] text-slate-400 font-mono">{asset.productCode}</p>}
+                                                    <p className="text-sm font-bold text-slate-800 break-words">{asset.productName || '-'}</p>
+                                                    {asset.productCode && <p className="text-[11px] text-slate-400">{asset.productCode}</p>}
                                                 </td>
+                                                <td className="p-4 align-top text-sm font-bold text-slate-700 whitespace-nowrap">{asset.branchName || '-'}</td>
                                                 <td className="p-4 align-top">
                                                     <CurrentUser person={asset.holder} />
                                                 </td>
-                                                <td className="p-4 align-top text-sm text-slate-600 whitespace-nowrap">{asset.branchName || '-'}</td>
-                                                <td className="p-4 align-top"><StatusChip status={asset.status} /></td>
-                                                <td className="p-4 align-top text-sm text-slate-600 whitespace-nowrap">{formatDate(asset.since)}</td>
                                                 <td className="p-4 align-top">{actionsOf(asset)}</td>
                                             </tr>
                                         ))}
@@ -575,12 +573,11 @@ const OwnAssets = ({ view: viewKey = 'mine' }) => {
                                 {shown.length === 0 && <MobileEmpty>{emptyText}</MobileEmpty>}
                                 {shown.map((asset) => (
                                     <MobileCard key={asset._id}>
-                                        <MobileCardHead title={asset.serialNumber} subtitle={asset.assetNo ? `Asset No ${asset.assetNo}` : ''} aside={<StatusChip status={asset.status} />} />
+                                        <MobileCardHead title={asset.serialNumber} />
                                         <MobileFields>
-                                            <MobileField label="Asset" wide>{[asset.productName, asset.productCode].filter(Boolean).join(' · ') || '-'}</MobileField>
-                                            <MobileField label="Current User" wide><CurrentUser person={asset.holder} /></MobileField>
+                                            <MobileField label="Product" wide>{[asset.productName, asset.productCode].filter(Boolean).join(' · ') || '-'}</MobileField>
                                             <MobileField label="Branch">{asset.branchName || '-'}</MobileField>
-                                            <MobileField label="Since">{formatDate(asset.since)}</MobileField>
+                                            <MobileField label="Current User" wide><CurrentUser person={asset.holder} /></MobileField>
                                         </MobileFields>
                                         <MobileCardActions>{actionsOf(asset)}</MobileCardActions>
                                     </MobileCard>

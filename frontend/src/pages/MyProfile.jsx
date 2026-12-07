@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { toast } from 'react-toastify';
-import { MdPerson, MdEventNote, MdSettings, MdFolder, MdPhotoCamera, MdDelete, MdFileDownload, MdCheck, MdClose } from 'react-icons/md';
+import { MdPerson, MdEventNote, MdFolder, MdPhotoCamera, MdDelete, MdFileDownload, MdCheck, MdClose } from 'react-icons/md';
 import { myProfileService } from '../services/api';
 import { formatDate } from '../utils/helpers';
 
@@ -13,7 +13,6 @@ import { formatDate } from '../utils/helpers';
 const TABS = [
     { key: 'profile', label: 'Profile', icon: MdPerson },
     { key: 'leaves', label: 'Leaves', icon: MdEventNote },
-    { key: 'settings', label: 'Settings', icon: MdSettings },
     { key: 'docs', label: 'My Documents', icon: MdFolder },
 ];
 
@@ -528,8 +527,6 @@ const MyProfile = () => {
 
             {tab === 'profile' && <ProfileTab profile={profile} />}
             {tab === 'leaves' && <LeavesTab />}
-            {/* Settings: kept empty, as in the client's design. */}
-            {tab === 'settings' && <div className={`${card} text-sm text-slate-400`}>No settings here yet.</div>}
             {tab === 'docs' && <DocumentsTab />}
         </div>
     );
