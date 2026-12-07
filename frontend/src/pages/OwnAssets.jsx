@@ -48,8 +48,9 @@ const dropCachedAssets = () => {
 const labelClass = 'block text-[10px] font-black text-slate-400 uppercase tracking-widest mb-1';
 const inputClass = 'w-full px-3 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-sm font-semibold outline-none focus:ring-2 focus:ring-primary-500/20 focus:border-primary-500';
 const thClass = 'p-4 text-xs font-black text-slate-400 uppercase tracking-widest whitespace-nowrap';
-const iconButton = 'inline-flex h-9 w-9 items-center justify-center rounded-xl border border-slate-200 bg-white text-slate-500 transition-colors hover:border-primary-400 hover:text-primary-600';
-const dangerButton = 'inline-flex h-9 w-9 items-center justify-center rounded-xl border border-slate-200 bg-white text-slate-500 transition-colors hover:border-rose-400 hover:text-rose-600';
+// Plain coloured icons, as in Serial No Transfer's list (client, 2026-12-07).
+const iconButton = 'p-2 rounded-lg text-primary-600 hover:bg-primary-50 transition-all';
+const dangerButton = 'p-2 rounded-lg text-rose-600 hover:bg-rose-50 transition-all';
 
 const StatusChip = ({ status }) => (
     <span className="inline-block px-2 py-0.5 rounded-full text-[10px] font-black uppercase tracking-wider border bg-slate-50 text-slate-600 border-slate-200 whitespace-nowrap">
@@ -63,8 +64,8 @@ const CurrentUser = ({ person }) => {
     const inactive = person.status && person.status !== 'Active' ? person.status : '';
     return (
         <div className="min-w-0">
-            <p className="text-sm font-bold text-slate-800 whitespace-nowrap">{[person.employeeId, person.name].filter(Boolean).join(' - ')}</p>
-            {(person.email || inactive) && <p className="text-[11px] text-slate-500 break-all">{[person.email, inactive].filter(Boolean).join(' · ')}</p>}
+            <p className="text-sm font-bold text-slate-700 whitespace-nowrap">{[person.employeeId, person.name].filter(Boolean).join(' - ')}</p>
+            {(person.email || inactive) && <p className="text-xs text-slate-500 break-all">{[person.email, inactive].filter(Boolean).join(' · ')}</p>}
         </div>
     );
 };
@@ -426,7 +427,7 @@ const OwnAssets = ({ view: viewKey = 'mine' }) => {
     };
 
     const actionsOf = (asset) => (
-        <div className="flex items-center gap-1.5">
+        <div className="flex items-center justify-end gap-0.5">
             <button type="button" onClick={() => setLogFor(asset)} className={iconButton} title="View" aria-label={`View ${asset.serialNumber}`}>
                 <MdVisibility size={17} />
             </button>
@@ -527,8 +528,8 @@ const OwnAssets = ({ view: viewKey = 'mine' }) => {
                         <>
                             <div className="serial-desktop-table overflow-x-auto border border-slate-100 rounded-2xl">
                                 <table className="w-full text-left">
-                                    <thead className="bg-slate-50/60 border-b border-slate-100">
-                                        <tr>
+                                    <thead>
+                                        <tr className="bg-slate-50">
                                             {/* Sr No, Serial No, Product, Branch, Current User, Action (client, 2026-12-07:
                                                 the columns of Serial No Transfer's list without Asset No and invoice). */}
                                             <th className={thClass}>Sr No</th>
@@ -536,10 +537,10 @@ const OwnAssets = ({ view: viewKey = 'mine' }) => {
                                             <th className={thClass}>Product</th>
                                             <th className={thClass}>Branch</th>
                                             <th className={thClass}>Current User</th>
-                                            <th className={thClass}>Action</th>
+                                            <th className={`${thClass} text-right`}>Action</th>
                                         </tr>
                                     </thead>
-                                    <tbody className="divide-y divide-slate-100">
+                                    <tbody>
                                         {shown.length === 0 && (
                                             <tr>
                                                 <td colSpan={6} className="p-10 text-center text-sm text-slate-500">
@@ -549,20 +550,19 @@ const OwnAssets = ({ view: viewKey = 'mine' }) => {
                                             </tr>
                                         )}
                                         {shown.map((asset, index) => (
-                                            <tr key={asset._id} className="hover:bg-slate-50/60">
-                                                <td className="p-4 align-top text-sm text-slate-400">{index + 1}</td>
-                                                <td className="p-4 align-top">
-                                                    <p className="text-sm font-black text-slate-900 whitespace-nowrap">{asset.serialNumber}</p>
+                                            <tr key={asset._id} className="border-b last:border-0 border-slate-50 hover:bg-slate-50/50 transition-colors text-sm">
+                                                <td className="p-4 font-bold text-slate-400">{index + 1}</td>
+                                                <td className="p-4 font-bold text-slate-800 whitespace-nowrap">{asset.serialNumber}</td>
+                                                {/* Code in bold, description below, as Serial No Transfer's list shows it. */}
+                                                <td className="p-4 text-slate-600 max-w-xs">
+                                                    <span className="font-bold text-slate-700">{asset.productCode || asset.productName || '-'}</span>
+                                                    {asset.productCode && asset.productName && <span className="block text-xs text-slate-500 break-words">{asset.productName}</span>}
                                                 </td>
-                                                <td className="p-4 align-top max-w-xs">
-                                                    <p className="text-sm font-bold text-slate-800 break-words">{asset.productName || '-'}</p>
-                                                    {asset.productCode && <p className="text-[11px] text-slate-400">{asset.productCode}</p>}
-                                                </td>
-                                                <td className="p-4 align-top text-sm font-bold text-slate-700 whitespace-nowrap">{asset.branchName || '-'}</td>
-                                                <td className="p-4 align-top">
+                                                <td className="p-4 font-bold text-slate-700 whitespace-nowrap">{asset.branchName || '-'}</td>
+                                                <td className="p-4">
                                                     <CurrentUser person={asset.holder} />
                                                 </td>
-                                                <td className="p-4 align-top">{actionsOf(asset)}</td>
+                                                <td className="p-4 text-right whitespace-nowrap">{actionsOf(asset)}</td>
                                             </tr>
                                         ))}
                                     </tbody>
@@ -575,7 +575,7 @@ const OwnAssets = ({ view: viewKey = 'mine' }) => {
                                     <MobileCard key={asset._id}>
                                         <MobileCardHead title={asset.serialNumber} />
                                         <MobileFields>
-                                            <MobileField label="Product" wide>{[asset.productName, asset.productCode].filter(Boolean).join(' · ') || '-'}</MobileField>
+                                            <MobileField label="Product" wide>{[asset.productCode, asset.productName].filter(Boolean).join(' · ') || '-'}</MobileField>
                                             <MobileField label="Branch">{asset.branchName || '-'}</MobileField>
                                             <MobileField label="Current User" wide><CurrentUser person={asset.holder} /></MobileField>
                                         </MobileFields>
