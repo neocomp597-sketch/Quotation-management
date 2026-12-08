@@ -4,7 +4,7 @@ import { useAuth } from '../context/AuthContext';
 import { csmService, customerService, productService, voucherService, userService, importService, uploadService, invalidateApiCache } from '../services/api';
 import { formatDate } from '../utils/helpers';
 import { toast } from 'react-toastify';
-import { MdExpandLess, MdExpandMore, MdAdd, MdSearch, MdFilterList, MdArrowForward, MdEdit, MdDelete, MdPublish, MdFileDownload, MdInfoOutline, MdPhotoCamera, MdCloudUpload, MdPeople, MdAccountTree, MdCorporateFare, MdPrint } from 'react-icons/md';
+import { MdExpandLess, MdExpandMore, MdAdd, MdSearch, MdFilterList, MdArrowForward, MdEdit, MdDelete, MdPublish, MdFileDownload, MdInfoOutline, MdPhotoCamera, MdCloudUpload, MdPeople, MdAccountTree, MdCorporateFare, MdPrint, MdVisibility, MdArrowUpward, MdArrowDownward, MdUnfoldMore } from 'react-icons/md';
 import PaginationControls from '../components/PaginationControls';
 import PortalDropdown from '../components/PortalDropdown';
 import Modal from '../components/Modal';
@@ -41,6 +41,61 @@ const ticketListInfo = (t) => ({
     productName: t.productId?.productName || t.manualProductName || 'N/A',
     productSrNo: t.assetId?.serialNumber || t.serialNumber || 'N/A'
 });
+
+// Days a ticket has been pending (client, 2026-12-08): calendar days since it was raised, while it is
+// not resolved, closed or cancelled; null otherwise.
+const NOT_PENDING_STATUSES = ['Resolved', 'Closed', 'Cancelled'];
+const ticketPendingDays = (t) => {
+    if (!t.createdAt || NOT_PENDING_STATUSES.includes(t.status)) return null;
+    const raised = new Date(t.createdAt);
+    raised.setHours(0, 0, 0, 0);
+    const today = new Date();
+    today.setHours(0, 0, 0, 0);
+    return Math.max(0, Math.round((today - raised) / 86400000));
+};
+const PendingDays = ({ ticket }) => {
+    const days = ticketPendingDays(ticket);
+    if (days === null) return <span className="text-slate-300" title={`Not pending: ${ticket.status}`}>-</span>;
+    const tone = days > 7 ? 'bg-rose-50 text-rose-600 border-rose-200'
+        : days >= 3 ? 'bg-amber-50 text-amber-700 border-amber-200'
+            : 'bg-slate-50 text-slate-600 border-slate-200';
+    return (
+        <span className={`inline-block whitespace-nowrap px-2 py-0.5 rounded-full text-[11px] font-bold border ${tone}`}>
+            {days === 0 ? 'Today' : `${days} ${days === 1 ? 'day' : 'days'}`}
+        </span>
+    );
+};
+
+// The time a ticket was raised, under its Created On date.
+const ticketTime = (date) => (date ? new Date(date).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit', hour12: true }).toUpperCase() : '');
+
+// The contact under the customer's name: the contact person when it is someone else, then the email
+// (client, 2026-12-08: the phone number and PIN are not shown here).
+const ticketContactLines = (t) => {
+    const customerName = t.customerId?.customerName || '';
+    const person = t.contactName && t.contactName.trim().toLowerCase() !== customerName.trim().toLowerCase() ? t.contactName : '';
+    return { person, email: t.contactEmail || t.customerId?.email || '' };
+};
+
+// A column heading that sorts the register (client, 2026-12-08): first click ascending (Created On
+// and Pending: newest / most pending first), the next click reverses.
+const SortableTh = ({ label, sortKey, sort, onSort, className = '' }) => {
+    const active = sort.by === sortKey;
+    const Arrow = !active ? MdUnfoldMore : sort.order === 'asc' ? MdArrowUpward : MdArrowDownward;
+    return (
+        <th className={className} aria-sort={active ? (sort.order === 'asc' ? 'ascending' : 'descending') : 'none'}>
+            <button
+                type="button"
+                onClick={() => onSort(sortKey)}
+                title={`Sort by ${label}`}
+                className={`inline-flex items-center gap-1 uppercase tracking-widest font-black text-left hover:text-slate-600 transition-colors ${active ? 'text-primary-600' : ''}`}
+            >
+                {label}
+                {React.createElement(Arrow, { size: 12, className: active ? '' : 'opacity-50', 'aria-hidden': true })}
+            </button>
+        </th>
+    );
+};
 
 const getManualImagesForTicket = (ticket) => {
     const images = {
@@ -246,6 +301,14 @@ const CSMTickets = () => {
     // My Team Tickets: the people who report to the user, and the one picked (all when empty).
     const [teamMembers, setTeamMembers] = useState([]);
     const [filterTeamMember, setFilterTeamMember] = useState('');
+    // Column sort of the register; newest first until a heading is clicked.
+    const [sort, setSort] = useState({ by: 'createdAt', order: 'desc' });
+    const changeSort = (by) => {
+        setSort((current) => (current.by === by
+            ? { by, order: current.order === 'asc' ? 'desc' : 'asc' }
+            : { by, order: by === 'createdAt' || by === 'pending' ? 'desc' : 'asc' }));
+        setPage(1);
+    };
     // A Customer Service Analytics card opens the register on the tickets it counted: its branches and MGR 1.
     const branchView = searchParams.get('branchView') || '';
     const viewMgr1 = searchParams.get('mgr1') || '';
@@ -685,7 +748,9 @@ const CSMTickets = () => {
             search,
             status: filterStatus,
             priorityId: filterPriority,
-            tab: activeTab
+            tab: activeTab,
+            sortBy: sort.by,
+            sortOrder: sort.order
         };
         if (filterCustomer) {
             queryParams.customerId = filterCustomer;
@@ -874,7 +939,7 @@ const CSMTickets = () => {
 
     useEffect(() => {
         fetchTickets();
-    }, [page, pageSize, filterStatus, filterPriority, filterInvoiceType, filterCustomer, filterTeamMember, activeTab, branchView, viewMgr1]);
+    }, [page, pageSize, filterStatus, filterPriority, filterInvoiceType, filterCustomer, filterTeamMember, activeTab, branchView, viewMgr1, sort]);
 
     // The search applies as the user types (client, 2026-12-03: "filter is not working": it used to
     // wait for Enter), after a short pause, from the first page.
@@ -897,7 +962,7 @@ const CSMTickets = () => {
         };
         window.addEventListener('onCrmSocketUpdate', handleRealtimeUpdate);
         return () => window.removeEventListener('onCrmSocketUpdate', handleRealtimeUpdate);
-    }, [page, pageSize, filterStatus, filterPriority, filterInvoiceType, filterCustomer, filterTeamMember, activeTab, branchView, viewMgr1]);
+    }, [page, pageSize, filterStatus, filterPriority, filterInvoiceType, filterCustomer, filterTeamMember, activeTab, branchView, viewMgr1, sort]);
 
     useEffect(() => {
         fetchTicketCustomers();
@@ -2784,6 +2849,7 @@ const CSMTickets = () => {
                         <MobileCardList>
                             {tickets.map((t) => {
                                 const { isManual, productName, productSrNo } = ticketListInfo(t);
+                                const contact = ticketContactLines(t);
                                 return (
                                     <MobileCard key={t._id} onClick={() => openTicket(t)}>
                                         <MobileCardHead
@@ -2798,11 +2864,11 @@ const CSMTickets = () => {
                                         <MobileFields>
                                             <MobileField label="Customer & Contact" wide>
                                                 {t.customerId?.customerName || 'N/A'}
-                                                <span className="block text-xs text-slate-500">
-                                                    {t.contactName || t.contactPhone || 'No Contact'}
-                                                    {t.pincode ? ` | Pin: ${t.pincode}` : ''}
-                                                </span>
+                                                {contact.person && <span className="block text-xs text-slate-500">{contact.person}</span>}
+                                                <span className="block text-xs text-slate-500 break-all">{contact.email || 'No email'}</span>
                                             </MobileField>
+                                            <MobileField label="Created On">{formatDate(t.createdAt)} <span className="text-xs text-slate-400">{ticketTime(t.createdAt)}</span></MobileField>
+                                            <MobileField label="Pending From"><PendingDays ticket={t} /></MobileField>
                                             <MobileField label="Subject" wide>{t.issueTitle || '-'}</MobileField>
                                             <MobileField label="Priority">
                                                 <TicketPriorityBadge ticket={t} priorities={priorities} editable={canModifyTickets} onChange={changeTicketPriority}
@@ -2835,20 +2901,23 @@ const CSMTickets = () => {
                                         nothing is pinned (the two columns would fill a tablet's width) and the
                                         table scrolls; below 768px tickets are cards. */}
                                     <tr className="bg-slate-50 text-[10px] font-black uppercase tracking-widest text-slate-400 border-b border-slate-100">
-                                        <th className="pl-3 pr-2.5 py-3 whitespace-nowrap">Ticket No</th>
-                                        <th className="px-2.5 py-3">Status</th>
-                                        <th className="px-2.5 py-3">Priority</th>
-                                        <th className="px-2.5 py-3">Customer & Contact</th>
-                                        <th className="px-2.5 py-3">Subject</th>
-                                        <th className="px-2.5 py-3">Product Name</th>
-                                        <th className="px-2.5 py-3">Product Sr. No.</th>
-                                        <th className="px-2.5 py-3 lg:sticky lg:right-[8.5rem] bg-slate-50 lg:shadow-[-6px_0_6px_-6px_rgba(15,23,42,0.15)]">Created By</th>
-                                        <th className="w-[8.5rem] min-w-[8.5rem] px-2 py-3 text-center whitespace-nowrap lg:sticky lg:right-0 bg-slate-50">Action</th>
+                                        <SortableTh label="Ticket No" sortKey="ticketNo" sort={sort} onSort={changeSort} className="pl-3 pr-2.5 py-3 whitespace-nowrap" />
+                                        <SortableTh label="Status" sortKey="status" sort={sort} onSort={changeSort} className="px-2.5 py-3" />
+                                        <SortableTh label="Priority" sortKey="priority" sort={sort} onSort={changeSort} className="px-2.5 py-3" />
+                                        <SortableTh label="Created On" sortKey="createdAt" sort={sort} onSort={changeSort} className="px-2.5 py-3 whitespace-nowrap" />
+                                        <SortableTh label="Pending From" sortKey="pending" sort={sort} onSort={changeSort} className="px-2.5 py-3 whitespace-nowrap" />
+                                        <SortableTh label="Customer & Contact" sortKey="customer" sort={sort} onSort={changeSort} className="px-2.5 py-3" />
+                                        <SortableTh label="Subject" sortKey="subject" sort={sort} onSort={changeSort} className="px-2.5 py-3" />
+                                        <SortableTh label="Product Name" sortKey="productName" sort={sort} onSort={changeSort} className="px-2.5 py-3" />
+                                        <SortableTh label="Product Sr. No." sortKey="serialNo" sort={sort} onSort={changeSort} className="px-2.5 py-3" />
+                                        <SortableTh label="Created By" sortKey="createdBy" sort={sort} onSort={changeSort} className="px-2.5 py-3 lg:sticky lg:right-[6rem] bg-slate-50 lg:shadow-[-6px_0_6px_-6px_rgba(15,23,42,0.15)]" />
+                                        <th className="w-[6rem] min-w-[6rem] px-2 py-3 text-center whitespace-nowrap lg:sticky lg:right-0 bg-slate-50">Action</th>
                                     </tr>
                                 </thead>
                                 <tbody className="divide-y divide-slate-50 text-sm font-semibold text-slate-700">
                                     {tickets.map((t) => {
                                         const { isManual, productName, productSrNo } = ticketListInfo(t);
+                                        const contact = ticketContactLines(t);
                                         return (
                                             <tr key={t._id} className="hover:bg-slate-50/50 transition-colors">
                                                 <td className="pl-3 pr-2.5 py-3">
@@ -2875,14 +2944,19 @@ const CSMTickets = () => {
                                                     <TicketPriorityBadge ticket={t} priorities={priorities} editable={canModifyTickets} onChange={changeTicketPriority}
                                                         className="px-2 py-1 rounded-full text-xs font-bold text-white shadow-sm" />
                                                 </td>
+                                                <td className="px-2.5 py-3 whitespace-nowrap">
+                                                    <p className="text-[13px] font-bold text-slate-800 leading-snug">{formatDate(t.createdAt)}</p>
+                                                    <p className="text-[10px] font-bold text-slate-400 leading-snug">{ticketTime(t.createdAt)}</p>
+                                                </td>
+                                                <td className="px-2.5 py-3">
+                                                    <PendingDays ticket={t} />
+                                                </td>
                                                 <td className="px-2.5 py-3">
                                                     {/* Bounded width: a long name wraps onto 2-3 lines instead of widening the column */}
                                                     <div className="min-w-[10.5rem] max-w-[13.5rem] break-words">
                                                         <p className="text-[13px] font-bold text-slate-900 leading-snug">{t.customerId?.customerName || 'N/A'}</p>
-                                                        <p className="mt-0.5 text-[10px] font-bold text-slate-400 uppercase tracking-tight leading-snug">
-                                                            {t.contactName || t.contactPhone || 'No Contact'}
-                                                            {t.pincode ? ` | Pin: ${t.pincode}` : ''}
-                                                        </p>
+                                                        {contact.person && <p className="mt-0.5 text-[11px] font-bold text-slate-500 leading-snug">{contact.person}</p>}
+                                                        <p className={`mt-0.5 text-[11px] leading-snug break-all ${contact.email ? 'text-slate-500' : 'text-slate-300'}`}>{contact.email || 'No email'}</p>
                                                     </div>
                                                 </td>
                                                 <td className="px-2.5 py-3">
@@ -2898,28 +2972,31 @@ const CSMTickets = () => {
                                                         {productSrNo}
                                                     </span>
                                                 </td>
-                                                <td className="px-2.5 py-3 text-slate-500 lg:sticky lg:right-[8.5rem] bg-white lg:shadow-[-6px_0_6px_-6px_rgba(15,23,42,0.15)]">
+                                                <td className="px-2.5 py-3 text-slate-500 lg:sticky lg:right-[6rem] bg-white lg:shadow-[-6px_0_6px_-6px_rgba(15,23,42,0.15)]">
                                                     <div className="min-w-[5.75rem] max-w-[10rem] break-words leading-snug">
                                                         {t.createdBy?.name || '-'}
                                                     </div>
                                                 </td>
-                                                <td className="w-[8.5rem] min-w-[8.5rem] px-2 py-3 text-center whitespace-nowrap lg:sticky lg:right-0 bg-white">
-                                                    <div className="flex justify-center items-center gap-2">
+                                                <td className="w-[6rem] min-w-[6rem] px-2 py-3 text-center whitespace-nowrap lg:sticky lg:right-0 bg-white">
+                                                    {/* Plain icon buttons, as in the other lists (client, 2026-12-08). */}
+                                                    <div className="flex justify-center items-center gap-0.5">
                                                         <button
+                                                            type="button"
                                                             onClick={() => openTicket(t)}
-                                                            className="flex items-center gap-1 px-2 py-1.5 hover:bg-primary-50 text-primary-600 rounded-xl transition-all hover:scale-105 active:scale-95"
+                                                            title="View details"
+                                                            aria-label={`View ${t.ticketNo}`}
+                                                            className="p-2 text-primary-600 hover:bg-primary-50 rounded-lg transition-all"
                                                         >
-                                                            Details
-                                                            <MdArrowForward />
+                                                            <MdVisibility size={18} />
                                                         </button>
                                                         <button
                                                             type="button"
                                                             onClick={() => handlePrintCallSheet(t)}
                                                             title="Print Call Sheet"
                                                             aria-label={`Print call sheet of ${t.ticketNo}`}
-                                                            className="p-1.5 hover:bg-primary-50 text-primary-600 rounded-xl transition-all hover:scale-105 active:scale-95"
+                                                            className="p-2 text-primary-600 hover:bg-primary-50 rounded-lg transition-all"
                                                         >
-                                                            <MdPrint size={16} />
+                                                            <MdPrint size={18} />
                                                         </button>
                                                     </div>
                                                 </td>

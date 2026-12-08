@@ -591,6 +591,85 @@ exports.getTicketMgrCondition = async (req) => {
     return { $or: visibilityOr };
 };
 
+// What the Tickets Register shows of each ticket.
+const populateTicketList = (query) => query
+    .populate({ path: 'customerId', select: 'customerName companyName email mobile', options: CROSS_BRANCH })
+    .populate('contactDesignationId', 'name')
+    .populate('categoryId', 'name')
+    .populate('typeId', 'name')
+    .populate('priorityId', 'name color')
+    .populate('assignedTeamId', 'name')
+    .populate('assignedEngineerId', 'name email mobile')
+    .populate('assignedEngineerIds', 'name email mobile status')
+    .populate('productId', 'productName productCode')
+    .populate({ path: 'assetId', select: 'serialNumber', options: CROSS_BRANCH })
+    .populate('invoiceId', 'voucherNumber invoiceNumber')
+    .populate('assignedSalespersonId', 'name email mobile')
+    // The register's Created By column; the creator may work in another branch.
+    .populate({ path: 'createdBy', select: 'name', options: CROSS_BRANCH })
+    .populate('branchId', 'name code branchPrefix');
+
+// Status sorts in the order a ticket moves through, not alphabetically.
+const TICKET_STATUS_ORDER = ['Open', 'Assigned', 'In Progress', 'Pending Customer', 'Escalated', 'Resolved', 'Closed', 'Cancelled'];
+const NOT_PENDING_STATUSES = ['Resolved', 'Closed', 'Cancelled'];
+
+// The register's sortable columns other than Created On (which sorts in the database): the ticket
+// fields each needs and the value it sorts by, as the column shows it. An empty value goes last.
+const TICKET_LIST_SORTS = {
+    ticketNo: { select: 'ticketNo', value: (t) => t.ticketNo },
+    status: { select: 'status', value: (t) => TICKET_STATUS_ORDER.indexOf(t.status) },
+    // Most urgent (shortest resolution SLA) first when ascending.
+    priority: {
+        select: 'priorityId',
+        populate: { path: 'priorityId', select: 'name resolutionSlaHours' },
+        value: (t) => (t.priorityId ? (t.priorityId.resolutionSlaHours ?? Number.MAX_SAFE_INTEGER) : null),
+    },
+    customer: {
+        select: 'customerId',
+        populate: { path: 'customerId', select: 'customerName', options: CROSS_BRANCH },
+        value: (t) => t.customerId?.customerName,
+    },
+    subject: { select: 'issueTitle', value: (t) => t.issueTitle },
+    productName: {
+        select: 'productId manualProductName',
+        populate: { path: 'productId', select: 'productName' },
+        value: (t) => t.productId?.productName || t.manualProductName,
+    },
+    serialNo: {
+        select: 'assetId serialNumber',
+        populate: { path: 'assetId', select: 'serialNumber', options: CROSS_BRANCH },
+        value: (t) => t.assetId?.serialNumber || t.serialNumber,
+    },
+    createdBy: {
+        select: 'createdBy',
+        populate: { path: 'createdBy', select: 'name', options: CROSS_BRANCH },
+        value: (t) => t.createdBy?.name,
+    },
+    // Days pending: fewest first when ascending; resolved, closed and cancelled tickets are not pending.
+    pending: {
+        select: 'status',
+        value: (t) => (NOT_PENDING_STATUSES.includes(t.status) || !t.createdAt ? null : -new Date(t.createdAt).getTime()),
+    },
+};
+
+// The ids of the rows in column order; equal values keep newest first.
+const sortTicketRows = (rows, valueOf, order) => rows
+    .map((t) => {
+        const value = valueOf(t);
+        return { id: t._id, value, empty: value === null || value === undefined || value === '', createdAt: new Date(t.createdAt || 0).getTime() };
+    })
+    .sort((a, b) => {
+        if (a.empty !== b.empty) return a.empty ? 1 : -1;
+        let compared = 0;
+        if (!a.empty) {
+            compared = typeof a.value === 'number' && typeof b.value === 'number'
+                ? a.value - b.value
+                : String(a.value).localeCompare(String(b.value), 'en', { numeric: true, sensitivity: 'base' });
+        }
+        return compared * order || b.createdAt - a.createdAt;
+    })
+    .map((row) => row.id);
+
 exports.getTickets = async (req, res) => {
     try {
         const companyId = req.user?.companyId;
@@ -808,29 +887,36 @@ exports.getTickets = async (req, res) => {
         const limit = Math.min(100, Math.max(1, Number(req.query.limit || 20)));
         const skip = (page - 1) * limit;
 
-        const [tickets, total] = await Promise.all([
-            Ticket.find(filter)
-                .populate({ path: 'customerId', select: 'customerName companyName email mobile', options: CROSS_BRANCH })
-                .populate('contactDesignationId', 'name')
-                .populate('categoryId', 'name')
-                .populate('typeId', 'name')
-                .populate('priorityId', 'name color')
-                .populate('assignedTeamId', 'name')
-                .populate('assignedEngineerId', 'name email mobile')
-                .populate('assignedEngineerIds', 'name email mobile status')
-                .populate('productId', 'productName productCode')
-                .populate({ path: 'assetId', select: 'serialNumber', options: CROSS_BRANCH })
-                .populate('invoiceId', 'voucherNumber invoiceNumber')
-                .populate('assignedSalespersonId', 'name email mobile')
-                // The register's Created By column; the creator may work in another branch.
-                .populate({ path: 'createdBy', select: 'name', options: CROSS_BRANCH })
-                .populate('branchId', 'name code branchPrefix')
-                .sort({ createdAt: -1 })
-                .skip(skip)
-                .limit(limit)
-                .lean(),
-            Ticket.countDocuments(filter)
-        ]);
+        // ?sortBy=<column>&sortOrder=asc|desc: the register's column headings (client, 2026-12-08).
+        // Newest first unless asked otherwise.
+        const sortOrder = req.query.sortOrder === 'asc' ? 1 : -1;
+        const columnSort = TICKET_LIST_SORTS[req.query.sortBy];
+        let tickets;
+        let total;
+        if (!columnSort) {
+            [tickets, total] = await Promise.all([
+                populateTicketList(Ticket.find(filter))
+                    .sort({ createdAt: req.query.sortBy === 'createdAt' ? sortOrder : -1, _id: -1 })
+                    .skip(skip)
+                    .limit(limit)
+                    .lean(),
+                Ticket.countDocuments(filter)
+            ]);
+        } else {
+            // The other columns show a related name (customer, product, priority, creator) or have an
+            // order of their own (status, days pending): every matching ticket's value is read and
+            // sorted here, then only the page asked for is loaded in full.
+            let valuesQuery = Ticket.find(filter).select(`_id createdAt ${columnSort.select}`);
+            if (columnSort.populate) valuesQuery = valuesQuery.populate(columnSort.populate);
+            const rows = await valuesQuery.lean();
+            const pageIds = sortTicketRows(rows, columnSort.value, sortOrder).slice(skip, skip + limit);
+            const pageTickets = pageIds.length
+                ? await populateTicketList(Ticket.find({ companyId, _id: { $in: pageIds } })).lean()
+                : [];
+            const byId = new Map(pageTickets.map((t) => [String(t._id), t]));
+            tickets = pageIds.map((id) => byId.get(String(id))).filter(Boolean);
+            total = rows.length;
+        }
 
         res.json({
             data: tickets,
