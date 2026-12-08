@@ -74,9 +74,13 @@ const TicketDetail = () => {
         else navigate('/csm/tickets');
     };
     const { can, activeBranchId } = useAuth();
-    const { canModify } = usePermission('csm_tickets');
+    const { canModify: canModifyTickets } = usePermission('csm_tickets');
     const [loading, setLoading] = useState(true);
     const [ticket, setTicket] = useState(null);
+    // A team member's ticket in a branch the user does not work in (My Team Tickets, client
+    // 2026-12-08) is shown to look at only: the server refuses changes from outside its branch.
+    const viewOnly = Boolean(ticket?.permissions?.viewOnly);
+    const canModify = canModifyTickets && !viewOnly;
     const [activeTab, setActiveTab] = useState('communication');
     const [previewImage, setPreviewImage] = useState(null);
     
@@ -595,6 +599,13 @@ const TicketDetail = () => {
                     </button>
                 )}
             </div>
+
+            {viewOnly && (
+                <div className="rounded-2xl border border-amber-200 bg-amber-50 px-4 py-3 text-xs font-bold text-amber-800">
+                    View only: this ticket belongs to {ticket.branchId?.name || 'another branch'}, a branch you do not work in.
+                    You see it because it belongs to your team; changes are made by someone working in that branch.
+                </div>
+            )}
 
             {/* Main Grid */}
             <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">

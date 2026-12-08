@@ -80,6 +80,7 @@ const ticketContactLines = (t) => {
 // A column heading that sorts the register (client, 2026-12-08): first click ascending (Created On
 // and Pending: newest / most pending first), the next click reverses.
 const SortableTh = ({ label, sortKey, sort, onSort, className = '' }) => {
+    if (!onSort) return <th className={className}>{label}</th>;
     const active = sort.by === sortKey;
     const Arrow = !active ? MdUnfoldMore : sort.order === 'asc' ? MdArrowUpward : MdArrowDownward;
     return (
@@ -301,8 +302,24 @@ const CSMTickets = () => {
     // My Team Tickets: the people who report to the user, and the one picked (all when empty).
     const [teamMembers, setTeamMembers] = useState([]);
     const [filterTeamMember, setFilterTeamMember] = useState('');
-    // Column sort of the register; newest first until a heading is clicked.
+    // Report 1 is the register as it was; Report 2 adds sorting, Created On, Pending From and the
+    // email (client, 2026-12-08). The last one picked is kept.
+    const [report, setReport] = useState(() => {
+        try { return localStorage.getItem('csm.ticketsReport') === '2' ? '2' : '1'; } catch { return '1'; }
+    });
+    const isReport2 = report === '2';
+    const changeReport = (value) => {
+        setReport(value);
+        setPage(1);
+        try { localStorage.setItem('csm.ticketsReport', value); } catch { /* not kept */ }
+    };
+    // My Team Tickets lists the team's tickets of every branch (client, 2026-12-08); its Branch filter
+    // offers the branches those tickets are in.
+    const [teamBranches, setTeamBranches] = useState([]);
+    const [filterTeamBranch, setFilterTeamBranch] = useState('');
+    // Column sort of the register (Report 2); newest first until a heading is clicked.
     const [sort, setSort] = useState({ by: 'createdAt', order: 'desc' });
+    const listSort = isReport2 ? sort : { by: 'createdAt', order: 'desc' };
     const changeSort = (by) => {
         setSort((current) => (current.by === by
             ? { by, order: current.order === 'asc' ? 'desc' : 'asc' }
@@ -315,6 +332,18 @@ const CSMTickets = () => {
     const viewMgr1Name = searchParams.get('mgr1Name') || '';
     const viewParams = { ...(branchView ? { branchView } : {}), ...(viewMgr1 ? { mgr1: viewMgr1 } : {}) };
     const inOtherBranchView = Boolean(branchView) && branchView !== String(activeBranchId);
+    // Branch filter of My Tickets / All Tickets (client, 2026-12-08): the branch selected in the
+    // header, all the user's branches, or one of them, kept in the URL as an Analytics card does.
+    const changeBranchView = (value) => {
+        setPage(1);
+        setSearchParams((previous) => {
+            const next = new URLSearchParams(previous);
+            if (value && value !== String(activeBranchId)) next.set('branchView', value);
+            else next.delete('branchView');
+            if (!next.has('tab')) next.set('tab', activeTab);
+            return next;
+        }, { replace: true });
+    };
     const clearView = () => setSearchParams((previous) => {
         const next = new URLSearchParams(previous);
         ['branchView', 'mgr1', 'mgr1Name'].forEach((key) => next.delete(key));
@@ -749,14 +778,17 @@ const CSMTickets = () => {
             status: filterStatus,
             priorityId: filterPriority,
             tab: activeTab,
-            sortBy: sort.by,
-            sortOrder: sort.order
+            sortBy: listSort.by,
+            sortOrder: listSort.order
         };
         if (filterCustomer) {
             queryParams.customerId = filterCustomer;
         }
-        if (activeTab === 'team' && filterTeamMember) {
-            queryParams.teamMember = filterTeamMember;
+        if (activeTab === 'team') {
+            // Every branch of the team's tickets, or the one picked in the Branch filter.
+            delete queryParams.branchView;
+            if (filterTeamMember) queryParams.teamMember = filterTeamMember;
+            if (filterTeamBranch) queryParams.teamBranch = filterTeamBranch;
         }
         if (searchParams.get('unassigned') === 'true') {
             queryParams.unassigned = 'true';
@@ -932,14 +964,17 @@ const CSMTickets = () => {
     useEffect(() => {
         if (activeTab !== 'team' || teamMembers.length) return;
         csmService.getTeamMembers()
-            .then((res) => setTeamMembers(Array.isArray(res.data?.members) ? res.data.members : []))
+            .then((res) => {
+                setTeamMembers(Array.isArray(res.data?.members) ? res.data.members : []);
+                setTeamBranches(Array.isArray(res.data?.branches) ? res.data.branches : []);
+            })
             .catch(() => {});
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [activeTab]);
 
     useEffect(() => {
         fetchTickets();
-    }, [page, pageSize, filterStatus, filterPriority, filterInvoiceType, filterCustomer, filterTeamMember, activeTab, branchView, viewMgr1, sort]);
+    }, [page, pageSize, filterStatus, filterPriority, filterInvoiceType, filterCustomer, filterTeamMember, filterTeamBranch, activeTab, branchView, viewMgr1, listSort.by, listSort.order]);
 
     // The search applies as the user types (client, 2026-12-03: "filter is not working": it used to
     // wait for Enter), after a short pause, from the first page.
@@ -962,16 +997,22 @@ const CSMTickets = () => {
         };
         window.addEventListener('onCrmSocketUpdate', handleRealtimeUpdate);
         return () => window.removeEventListener('onCrmSocketUpdate', handleRealtimeUpdate);
-    }, [page, pageSize, filterStatus, filterPriority, filterInvoiceType, filterCustomer, filterTeamMember, activeTab, branchView, viewMgr1, sort]);
+    }, [page, pageSize, filterStatus, filterPriority, filterInvoiceType, filterCustomer, filterTeamMember, filterTeamBranch, activeTab, branchView, viewMgr1, listSort.by, listSort.order]);
 
     useEffect(() => {
         fetchTicketCustomers();
     }, [branchView]);
 
+    // The server changes a ticket only from its own branch (or one with no branch), so the list's
+    // priority picker is offered on those rows; other branches' rows are changed after switching.
+    const inActiveBranch = (ticket) => !ticket?.branchId?._id || String(ticket.branchId._id) === String(activeBranchId);
+
     // A ticket opens only in its own branch: from the Analytics view of other branches, switch to it first.
     const openTicket = async (ticket) => {
         const branch = ticket?.branchId;
-        if (branch?._id && String(branch._id) !== String(activeBranchId)) {
+        // A team member's ticket in a branch the user does not work in opens to look at only.
+        const canSwitch = ticketBranchOptions.branches.some((b) => String(b._id) === String(branch?._id));
+        if (branch?._id && String(branch._id) !== String(activeBranchId) && canSwitch) {
             try {
                 await setActiveBranch(branch);
                 toast.info(`Switched active branch to ${branch.name}`);
@@ -2673,10 +2714,10 @@ const CSMTickets = () => {
                 </div>
             </div>
 
-            {(inOtherBranchView || viewMgr1) && (
+            {activeTab !== 'team' && (inOtherBranchView || viewMgr1) && (
                 <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-primary-200 bg-primary-50 px-4 py-3">
                     <p className="min-w-0 text-xs font-bold text-primary-800">
-                        From Customer Service Analytics: showing {branchView === 'all'
+                        Showing {branchView === 'all'
                             ? 'all your branches'
                             : (inOtherBranchView ? ticketBranchOptions.branches.find((branch) => String(branch._id) === branchView)?.name || 'the selected branch' : activeBranch?.name || 'this branch')}
                         {viewMgr1 ? `, MGR 1: ${viewMgr1Name || 'selected'}` : ''}.
@@ -2758,6 +2799,39 @@ const CSMTickets = () => {
 
                 {!isFilterCollapsed && (
                     <div className="flex flex-wrap items-center gap-3 animate-fade-in">
+                        {/* Branch (client, 2026-12-08). My Team Tickets: every branch of the team's tickets or
+                            one of them; the other tabs: the header's branch, all the user's branches or one. */}
+                        {activeTab === 'team' ? (
+                            <div className="flex items-center gap-2 bg-slate-50 border border-slate-100 rounded-2xl px-4 py-1.5">
+                                <MdCorporateFare className="text-slate-400" />
+                                <span className="text-xs font-black uppercase tracking-wider text-slate-400">Branch</span>
+                                <select
+                                    value={filterTeamBranch}
+                                    onChange={(e) => { setFilterTeamBranch(e.target.value); setPage(1); }}
+                                    className="bg-transparent border-none outline-none text-xs font-bold text-slate-700 cursor-pointer max-w-[180px]"
+                                >
+                                    <option value="">All Branches</option>
+                                    {teamBranches.map((b) => <option key={b._id} value={String(b._id)}>{b.name}</option>)}
+                                </select>
+                            </div>
+                        ) : ticketBranchOptions.branches.length > 1 && (
+                            <div className="flex items-center gap-2 bg-slate-50 border border-slate-100 rounded-2xl px-4 py-1.5">
+                                <MdCorporateFare className="text-slate-400" />
+                                <span className="text-xs font-black uppercase tracking-wider text-slate-400">Branch</span>
+                                <select
+                                    value={branchView && branchView !== String(activeBranchId) ? branchView : ''}
+                                    onChange={(e) => changeBranchView(e.target.value)}
+                                    className="bg-transparent border-none outline-none text-xs font-bold text-slate-700 cursor-pointer max-w-[180px]"
+                                >
+                                    <option value="">{activeBranch?.name ? `${activeBranch.name} (current)` : 'Current branch'}</option>
+                                    <option value="all">All Branches</option>
+                                    {ticketBranchOptions.branches
+                                        .filter((b) => String(b._id) !== String(activeBranchId))
+                                        .map((b) => <option key={b._id} value={String(b._id)}>{b.name}</option>)}
+                                </select>
+                            </div>
+                        )}
+
                         {/* Team Member (My Team Tickets, client 2026-12-07): one person of the manager's team. */}
                         {activeTab === 'team' && teamMembers.length > 0 && (
                             <div className="flex items-center gap-2 bg-slate-50 border border-slate-100 rounded-2xl px-4 py-1">
@@ -2833,6 +2907,22 @@ const CSMTickets = () => {
 
             {/* Table Card */}
             <div className="glass shadow-premium rounded-[2rem] p-6 bg-white border border-slate-100">
+                <div className="flex items-center gap-2 mb-4" role="tablist" aria-label="Register layout">
+                    {[['1', 'Report 1'], ['2', 'Report 2']].map(([value, label]) => (
+                        <button
+                            key={value}
+                            type="button"
+                            role="tab"
+                            aria-selected={report === value}
+                            onClick={() => changeReport(value)}
+                            className={`px-4 py-2 rounded-xl text-[10px] font-black uppercase tracking-widest border transition-all ${
+                                report === value ? 'bg-slate-900 text-white border-slate-900' : 'bg-white text-slate-500 border-slate-200 hover:bg-slate-50'
+                            }`}
+                        >
+                            {label}
+                        </button>
+                    ))}
+                </div>
                 {loading ? (
                     <div className="flex flex-col items-center justify-center py-20 space-y-3">
                         <div className="w-12 h-12 border-4 border-primary-200 border-t-primary-600 rounded-full animate-spin"></div>
@@ -2864,14 +2954,27 @@ const CSMTickets = () => {
                                         <MobileFields>
                                             <MobileField label="Customer & Contact" wide>
                                                 {t.customerId?.customerName || 'N/A'}
-                                                {contact.person && <span className="block text-xs text-slate-500">{contact.person}</span>}
-                                                <span className="block text-xs text-slate-500 break-all">{contact.email || 'No email'}</span>
+                                                {isReport2 ? (
+                                                    <>
+                                                        {contact.person && <span className="block text-xs text-slate-500">{contact.person}</span>}
+                                                        <span className="block text-xs text-slate-500 break-all">{contact.email || 'No email'}</span>
+                                                    </>
+                                                ) : (
+                                                    <span className="block text-xs text-slate-500">
+                                                        {t.contactName || t.contactPhone || 'No Contact'}
+                                                        {t.pincode ? ` | Pin: ${t.pincode}` : ''}
+                                                    </span>
+                                                )}
                                             </MobileField>
-                                            <MobileField label="Created On">{formatDate(t.createdAt)} <span className="text-xs text-slate-400">{ticketTime(t.createdAt)}</span></MobileField>
-                                            <MobileField label="Pending From"><PendingDays ticket={t} /></MobileField>
+                                            {isReport2 && (
+                                                <>
+                                                    <MobileField label="Created On">{formatDate(t.createdAt)} <span className="text-xs text-slate-400">{ticketTime(t.createdAt)}</span></MobileField>
+                                                    <MobileField label="Pending From"><PendingDays ticket={t} /></MobileField>
+                                                </>
+                                            )}
                                             <MobileField label="Subject" wide>{t.issueTitle || '-'}</MobileField>
                                             <MobileField label="Priority">
-                                                <TicketPriorityBadge ticket={t} priorities={priorities} editable={canModifyTickets} onChange={changeTicketPriority}
+                                                <TicketPriorityBadge ticket={t} priorities={priorities} editable={canModifyTickets && inActiveBranch(t)} onChange={changeTicketPriority}
                                                     className="inline-block px-2 py-0.5 rounded-full text-xs font-bold text-white" />
                                             </MobileField>
                                             <MobileField label="Created By">{t.createdBy?.name || '-'}</MobileField>
@@ -2901,17 +3004,21 @@ const CSMTickets = () => {
                                         nothing is pinned (the two columns would fill a tablet's width) and the
                                         table scrolls; below 768px tickets are cards. */}
                                     <tr className="bg-slate-50 text-[10px] font-black uppercase tracking-widest text-slate-400 border-b border-slate-100">
-                                        <SortableTh label="Ticket No" sortKey="ticketNo" sort={sort} onSort={changeSort} className="pl-3 pr-2.5 py-3 whitespace-nowrap" />
-                                        <SortableTh label="Status" sortKey="status" sort={sort} onSort={changeSort} className="px-2.5 py-3" />
-                                        <SortableTh label="Priority" sortKey="priority" sort={sort} onSort={changeSort} className="px-2.5 py-3" />
-                                        <SortableTh label="Created On" sortKey="createdAt" sort={sort} onSort={changeSort} className="px-2.5 py-3 whitespace-nowrap" />
-                                        <SortableTh label="Pending From" sortKey="pending" sort={sort} onSort={changeSort} className="px-2.5 py-3 whitespace-nowrap" />
-                                        <SortableTh label="Customer & Contact" sortKey="customer" sort={sort} onSort={changeSort} className="px-2.5 py-3" />
-                                        <SortableTh label="Subject" sortKey="subject" sort={sort} onSort={changeSort} className="px-2.5 py-3" />
-                                        <SortableTh label="Product Name" sortKey="productName" sort={sort} onSort={changeSort} className="px-2.5 py-3" />
-                                        <SortableTh label="Product Sr. No." sortKey="serialNo" sort={sort} onSort={changeSort} className="px-2.5 py-3" />
-                                        <SortableTh label="Created By" sortKey="createdBy" sort={sort} onSort={changeSort} className="px-2.5 py-3 lg:sticky lg:right-[6rem] bg-slate-50 lg:shadow-[-6px_0_6px_-6px_rgba(15,23,42,0.15)]" />
-                                        <th className="w-[6rem] min-w-[6rem] px-2 py-3 text-center whitespace-nowrap lg:sticky lg:right-0 bg-slate-50">Action</th>
+                                        <SortableTh label="Ticket No" sortKey="ticketNo" sort={sort} onSort={isReport2 ? changeSort : null} className="pl-3 pr-2.5 py-3 whitespace-nowrap" />
+                                        <SortableTh label="Status" sortKey="status" sort={sort} onSort={isReport2 ? changeSort : null} className="px-2.5 py-3" />
+                                        <SortableTh label="Priority" sortKey="priority" sort={sort} onSort={isReport2 ? changeSort : null} className="px-2.5 py-3" />
+                                        {isReport2 && (
+                                            <>
+                                                <SortableTh label="Created On" sortKey="createdAt" sort={sort} onSort={changeSort} className="px-2.5 py-3 whitespace-nowrap" />
+                                                <SortableTh label="Pending From" sortKey="pending" sort={sort} onSort={changeSort} className="px-2.5 py-3 whitespace-nowrap" />
+                                            </>
+                                        )}
+                                        <SortableTh label="Customer & Contact" sortKey="customer" sort={sort} onSort={isReport2 ? changeSort : null} className="px-2.5 py-3" />
+                                        <SortableTh label="Subject" sortKey="subject" sort={sort} onSort={isReport2 ? changeSort : null} className="px-2.5 py-3" />
+                                        <SortableTh label="Product Name" sortKey="productName" sort={sort} onSort={isReport2 ? changeSort : null} className="px-2.5 py-3" />
+                                        <SortableTh label="Product Sr. No." sortKey="serialNo" sort={sort} onSort={isReport2 ? changeSort : null} className="px-2.5 py-3" />
+                                        <SortableTh label="Created By" sortKey="createdBy" sort={sort} onSort={isReport2 ? changeSort : null} className={`px-2.5 py-3 lg:sticky ${isReport2 ? 'lg:right-[6rem]' : 'lg:right-[8.5rem]'} bg-slate-50 lg:shadow-[-6px_0_6px_-6px_rgba(15,23,42,0.15)]`} />
+                                        <th className={`${isReport2 ? 'w-[6rem] min-w-[6rem]' : 'w-[8.5rem] min-w-[8.5rem]'} px-2 py-3 text-center whitespace-nowrap lg:sticky lg:right-0 bg-slate-50`}>Action</th>
                                     </tr>
                                 </thead>
                                 <tbody className="divide-y divide-slate-50 text-sm font-semibold text-slate-700">
@@ -2941,22 +3048,35 @@ const CSMTickets = () => {
                                                     </span>
                                                 </td>
                                                 <td className="px-2.5 py-3 whitespace-nowrap">
-                                                    <TicketPriorityBadge ticket={t} priorities={priorities} editable={canModifyTickets} onChange={changeTicketPriority}
+                                                    <TicketPriorityBadge ticket={t} priorities={priorities} editable={canModifyTickets && inActiveBranch(t)} onChange={changeTicketPriority}
                                                         className="px-2 py-1 rounded-full text-xs font-bold text-white shadow-sm" />
                                                 </td>
-                                                <td className="px-2.5 py-3 whitespace-nowrap">
-                                                    <p className="text-[13px] font-bold text-slate-800 leading-snug">{formatDate(t.createdAt)}</p>
-                                                    <p className="text-[10px] font-bold text-slate-400 leading-snug">{ticketTime(t.createdAt)}</p>
-                                                </td>
-                                                <td className="px-2.5 py-3">
-                                                    <PendingDays ticket={t} />
-                                                </td>
+                                                {isReport2 && (
+                                                    <>
+                                                        <td className="px-2.5 py-3 whitespace-nowrap">
+                                                            <p className="text-[13px] font-bold text-slate-800 leading-snug">{formatDate(t.createdAt)}</p>
+                                                            <p className="text-[10px] font-bold text-slate-400 leading-snug">{ticketTime(t.createdAt)}</p>
+                                                        </td>
+                                                        <td className="px-2.5 py-3">
+                                                            <PendingDays ticket={t} />
+                                                        </td>
+                                                    </>
+                                                )}
                                                 <td className="px-2.5 py-3">
                                                     {/* Bounded width: a long name wraps onto 2-3 lines instead of widening the column */}
                                                     <div className="min-w-[10.5rem] max-w-[13.5rem] break-words">
                                                         <p className="text-[13px] font-bold text-slate-900 leading-snug">{t.customerId?.customerName || 'N/A'}</p>
-                                                        {contact.person && <p className="mt-0.5 text-[11px] font-bold text-slate-500 leading-snug">{contact.person}</p>}
-                                                        <p className={`mt-0.5 text-[11px] leading-snug break-all ${contact.email ? 'text-slate-500' : 'text-slate-300'}`}>{contact.email || 'No email'}</p>
+                                                        {isReport2 ? (
+                                                            <>
+                                                                {contact.person && <p className="mt-0.5 text-[11px] font-bold text-slate-500 leading-snug">{contact.person}</p>}
+                                                                <p className={`mt-0.5 text-[11px] leading-snug break-all ${contact.email ? 'text-slate-500' : 'text-slate-300'}`}>{contact.email || 'No email'}</p>
+                                                            </>
+                                                        ) : (
+                                                            <p className="mt-0.5 text-[10px] font-bold text-slate-400 uppercase tracking-tight leading-snug">
+                                                                {t.contactName || t.contactPhone || 'No Contact'}
+                                                                {t.pincode ? ` | Pin: ${t.pincode}` : ''}
+                                                            </p>
+                                                        )}
                                                     </div>
                                                 </td>
                                                 <td className="px-2.5 py-3">
@@ -2972,13 +3092,14 @@ const CSMTickets = () => {
                                                         {productSrNo}
                                                     </span>
                                                 </td>
-                                                <td className="px-2.5 py-3 text-slate-500 lg:sticky lg:right-[6rem] bg-white lg:shadow-[-6px_0_6px_-6px_rgba(15,23,42,0.15)]">
+                                                <td className={`px-2.5 py-3 text-slate-500 lg:sticky ${isReport2 ? 'lg:right-[6rem]' : 'lg:right-[8.5rem]'} bg-white lg:shadow-[-6px_0_6px_-6px_rgba(15,23,42,0.15)]`}>
                                                     <div className="min-w-[5.75rem] max-w-[10rem] break-words leading-snug">
                                                         {t.createdBy?.name || '-'}
                                                     </div>
                                                 </td>
-                                                <td className="w-[6rem] min-w-[6rem] px-2 py-3 text-center whitespace-nowrap lg:sticky lg:right-0 bg-white">
-                                                    {/* Plain icon buttons, as in the other lists (client, 2026-12-08). */}
+                                                <td className={`${isReport2 ? 'w-[6rem] min-w-[6rem]' : 'w-[8.5rem] min-w-[8.5rem]'} px-2 py-3 text-center whitespace-nowrap lg:sticky lg:right-0 bg-white`}>
+                                                    {isReport2 ? (
+                                                    /* Plain icon buttons, as in the other lists (client, 2026-12-08). */
                                                     <div className="flex justify-center items-center gap-0.5">
                                                         <button
                                                             type="button"
@@ -2999,6 +3120,26 @@ const CSMTickets = () => {
                                                             <MdPrint size={18} />
                                                         </button>
                                                     </div>
+                                                    ) : (
+                                                    <div className="flex justify-center items-center gap-2">
+                                                        <button
+                                                            onClick={() => openTicket(t)}
+                                                            className="flex items-center gap-1 px-2 py-1.5 hover:bg-primary-50 text-primary-600 rounded-xl transition-all hover:scale-105 active:scale-95"
+                                                        >
+                                                            Details
+                                                            <MdArrowForward />
+                                                        </button>
+                                                        <button
+                                                            type="button"
+                                                            onClick={() => handlePrintCallSheet(t)}
+                                                            title="Print Call Sheet"
+                                                            aria-label={`Print call sheet of ${t.ticketNo}`}
+                                                            className="p-1.5 hover:bg-primary-50 text-primary-600 rounded-xl transition-all hover:scale-105 active:scale-95"
+                                                        >
+                                                            <MdPrint size={16} />
+                                                        </button>
+                                                    </div>
+                                                    )}
                                                 </td>
                                             </tr>
                                         );

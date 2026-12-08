@@ -5,6 +5,7 @@ const assert = require('node:assert/strict');
 const mongoose = require('mongoose');
 const { install, makeRes } = require('./helpers/fakeDb');
 const ticketController = require('../controllers/ticketController');
+const { isBranchBypassed, runWithTenant } = require('../middlewares/tenantContext');
 
 const oid = () => new mongoose.Types.ObjectId();
 const companyId = oid();
@@ -12,6 +13,8 @@ const managerId = oid();
 const saketId = oid();
 const outsiderId = oid();
 const saketEngineerId = oid();
+const ulariaId = oid();
+let ticketFindBypassedBranch = [];
 
 const db = install((query) => {
     const name = query.model.modelName;
@@ -28,17 +31,22 @@ const db = install((query) => {
         return query.getFilter().email === 'saket@x.test' || query.getFilter().email?.$in?.includes('saket@x.test') ? [{ _id: saketEngineerId }] : [];
     }
     if (name === 'Salesperson' && query.op === 'find') return [];
-    if (name === 'Ticket' && query.op === 'find') return [];
+    if (name === 'Ticket' && query.op === 'find') { ticketFindBypassedBranch.push(isBranchBypassed()); return []; }
+    if (name === 'Ticket' && query.op === 'distinct') return [ulariaId, null];
+    if (name === 'Branch' && query.op === 'find') return [{ _id: ulariaId, name: 'ULARIA', code: 'ULR' }];
     if (name === 'Ticket' && query.op === 'countDocuments') return 0;
     return new Error(`unexpected query ${name}.${query.op}`);
 });
 after(() => db.restore());
-beforeEach(() => db.reset());
+beforeEach(() => { db.reset(); ticketFindBypassedBranch = []; });
 
+const manager = () => ({ id: String(managerId), email: 'rajesh@x.test', role: 'manager', companyId });
+// Inside a request of the header's branch, as authMiddleware runs it.
+const inBranch = (fn) => runWithTenant(companyId, fn, { branchScoped: true, branchIds: [String(oid())] });
 const list = async (query) => {
     const res = makeRes();
     // A new user object each time: the hierarchy is cached per request user.
-    await ticketController.getTickets({ user: { id: String(managerId), email: 'rajesh@x.test', role: 'manager', companyId }, query: { tab: 'team', ...query } }, res);
+    await inBranch(() => ticketController.getTickets({ user: manager(), query: { tab: 'team', ...query } }, res));
     return res;
 };
 
@@ -55,4 +63,33 @@ test('someone outside the team is refused', async () => {
     const res = await list({ teamMember: String(outsiderId) });
     assert.equal(res.statusCode, 403);
     assert.equal(db.queries('Ticket', 'find').length, 0);
+});
+
+test("the team's tickets come from every branch, not only the header's", async () => {
+    const res = await list({});
+    assert.equal(res.statusCode, 200, JSON.stringify(res.body));
+    assert.deepEqual(ticketFindBypassedBranch, [true]);
+    assert.equal(db.queries('Ticket', 'find')[0].getFilter().branchId, undefined);
+});
+
+test('the Branch filter of My Team Tickets keeps one branch', async () => {
+    const res = await list({ teamBranch: String(ulariaId) });
+    assert.equal(res.statusCode, 200, JSON.stringify(res.body));
+    assert.equal(String(db.queries('Ticket', 'find')[0].getFilter().branchId), String(ulariaId));
+    assert.equal((await list({ teamBranch: 'nonsense' })).statusCode, 400);
+});
+
+test('My Tickets stays on the branch selected in the header', async () => {
+    const res = makeRes();
+    await inBranch(() => ticketController.getTickets({ user: manager(), query: { tab: 'my' } }, res));
+    assert.equal(res.statusCode, 200, JSON.stringify(res.body));
+    assert.deepEqual(ticketFindBypassedBranch, [false]);
+});
+
+test("the team list names the branches of the team's tickets", async () => {
+    const res = makeRes();
+    await inBranch(() => ticketController.getTeamMembers({ user: manager(), query: {} }, res));
+    assert.equal(res.statusCode, 200, JSON.stringify(res.body));
+    assert.deepEqual(res.body.branches.map((b) => b.name), ['ULARIA']);
+    assert.ok(db.queries('Ticket', 'distinct')[0].getOptions().bypassBranch);
 });
