@@ -1669,7 +1669,9 @@ const TicketDetail = () => {
                             <SearchableSelect
                                 options={[
                                     { value: '', label: '— No contact person —' },
-                                    ...editContacts.map(c => ({ value: c._id, label: `${c.contactName}${c.isPrimary ? ' (Primary)' : ''}` })),
+                                    ...[...editContacts]
+                                        .sort((a, b) => String(a.contactName || '').localeCompare(String(b.contactName || ''), 'en', { sensitivity: 'base' }))
+                                        .map(c => ({ value: c._id, label: `${c.contactName}${c.isPrimary ? ' (Primary)' : ''}` })),
                                 ]}
                                 value={editForm.contactId}
                                 onChange={(val) => setEditForm({ ...editForm, contactId: val || '' })}

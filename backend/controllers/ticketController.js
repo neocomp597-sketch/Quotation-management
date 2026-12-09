@@ -1729,8 +1729,14 @@ exports.getTicketCustomers = async (req, res) => {
     try {
         const companyId = req.user?.companyId;
         const mgrCondition = await exports.getTicketMgrCondition(req);
+        // ?tab=team: the customers of My Team Tickets, whose tickets come from every branch (getTickets).
+        const teamTab = String(req.query.tab || '').toLowerCase().trim() === 'team';
+        const conditions = [mgrCondition];
+        if (teamTab) conditions.push(teamTicketCondition(await getHierarchyUserAndStaffIds(req.user)));
+        const ticketFilter = { companyId };
+        if (conditions.some(Boolean)) ticketFilter.$and = conditions.filter(Boolean);
         // Not .distinct(): it skips tenantPlugin, and this list must stay within the selected branch.
-        const branchTickets = await Ticket.find({ companyId, ...mgrCondition }).select('customerId').lean();
+        const branchTickets = await Ticket.find(ticketFilter).select('customerId').setOptions(teamTab ? CROSS_BRANCH : {}).lean();
         const uniqueCustomerIds = [...new Set(branchTickets.map((ticket) => String(ticket.customerId || '')).filter(Boolean))];
         
         const customers = await Customer.find({ 

@@ -53,15 +53,20 @@ const ticketPendingDays = (t) => {
     today.setHours(0, 0, 0, 0);
     return Math.max(0, Math.round((today - raised) / 86400000));
 };
-const PendingDays = ({ ticket }) => {
+// compact: the badge under the ticket number (Report 2), nothing when the ticket is not pending.
+const PendingDays = ({ ticket, compact = false }) => {
     const days = ticketPendingDays(ticket);
-    if (days === null) return <span className="text-slate-300" title={`Not pending: ${ticket.status}`}>-</span>;
+    if (days === null) return compact ? null : <span className="text-slate-300" title={`Not pending: ${ticket.status}`}>-</span>;
     const tone = days > 7 ? 'bg-rose-50 text-rose-600 border-rose-200'
         : days >= 3 ? 'bg-amber-50 text-amber-700 border-amber-200'
             : 'bg-slate-50 text-slate-600 border-slate-200';
+    const age = days === 0 ? 'today' : `${days} ${days === 1 ? 'day' : 'days'}`;
     return (
-        <span className={`inline-block whitespace-nowrap px-2 py-0.5 rounded-full text-[11px] font-bold border ${tone}`}>
-            {days === 0 ? 'Today' : `${days} ${days === 1 ? 'day' : 'days'}`}
+        <span
+            title={`Pending since ${formatDate(ticket.createdAt)}`}
+            className={`inline-block whitespace-nowrap rounded-full border ${compact ? 'text-[9px] px-1.5 py-0.5 font-black tracking-wide' : 'px-2 py-0.5 text-[11px] font-bold'} ${tone}`}
+        >
+            {compact ? `Pending ${age}` : age.charAt(0).toUpperCase() + age.slice(1)}
         </span>
     );
 };
@@ -79,21 +84,27 @@ const ticketContactLines = (t) => {
 
 // A column heading that sorts the register (client, 2026-12-08): first click ascending (Created On
 // and Pending: newest / most pending first), the next click reverses.
-const SortableTh = ({ label, sortKey, sort, onSort, className = '' }) => {
-    if (!onSort) return <th className={className}>{label}</th>;
+const SortButton = ({ label, sortKey, sort, onSort }) => {
     const active = sort.by === sortKey;
     const Arrow = !active ? MdUnfoldMore : sort.order === 'asc' ? MdArrowUpward : MdArrowDownward;
     return (
-        <th className={className} aria-sort={active ? (sort.order === 'asc' ? 'ascending' : 'descending') : 'none'}>
-            <button
-                type="button"
-                onClick={() => onSort(sortKey)}
-                title={`Sort by ${label}`}
-                className={`inline-flex items-center gap-1 uppercase tracking-widest font-black text-left hover:text-slate-600 transition-colors ${active ? 'text-primary-600' : ''}`}
-            >
-                {label}
-                {React.createElement(Arrow, { size: 12, className: active ? '' : 'opacity-50', 'aria-hidden': true })}
-            </button>
+        <button
+            type="button"
+            onClick={() => onSort(sortKey)}
+            title={`Sort by ${label}`}
+            className={`inline-flex items-center gap-1 uppercase tracking-widest font-black text-left hover:text-slate-600 transition-colors ${active ? 'text-primary-600' : ''}`}
+        >
+            {label}
+            {React.createElement(Arrow, { size: 12, className: active ? '' : 'opacity-50', 'aria-hidden': true })}
+        </button>
+    );
+};
+const ariaSort = (sort, keys) => (keys.includes(sort.by) ? (sort.order === 'asc' ? 'ascending' : 'descending') : 'none');
+const SortableTh = ({ label, sortKey, sort, onSort, className = '' }) => {
+    if (!onSort) return <th className={className}>{label}</th>;
+    return (
+        <th className={className} aria-sort={ariaSort(sort, [sortKey])}>
+            <SortButton label={label} sortKey={sortKey} sort={sort} onSort={onSort} />
         </th>
     );
 };
@@ -885,8 +896,12 @@ const CSMTickets = () => {
 
     const fetchTicketCustomers = async () => {
         try {
-            const res = await csmService.getTicketCustomers(branchView ? { branchView } : {});
-            setTicketCustomers(res.data || []);
+            const params = activeTab === 'team' ? { tab: 'team' } : (branchView ? { branchView } : {});
+            const res = await csmService.getTicketCustomers(params);
+            // A to Z, as the filter shows them (client, 2026-12-09).
+            const label = (c) => c.companyName || c.customerName || '';
+            setTicketCustomers((Array.isArray(res.data) ? [...res.data] : [])
+                .sort((a, b) => label(a).localeCompare(label(b), 'en', { sensitivity: 'base', numeric: true })));
         } catch (error) {
             console.error('Failed to load ticket customers:', error);
         }
@@ -999,9 +1014,11 @@ const CSMTickets = () => {
         return () => window.removeEventListener('onCrmSocketUpdate', handleRealtimeUpdate);
     }, [page, pageSize, filterStatus, filterPriority, filterInvoiceType, filterCustomer, filterTeamMember, filterTeamBranch, activeTab, branchView, viewMgr1, listSort.by, listSort.order]);
 
+    const teamCustomers = activeTab === 'team';
     useEffect(() => {
         fetchTicketCustomers();
-    }, [branchView]);
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [branchView, teamCustomers]);
 
     // The server changes a ticket only from its own branch (or one with no branch), so the list's
     // priority picker is offered on those rows; other branches' rows are changed after switching.
@@ -3004,15 +3021,21 @@ const CSMTickets = () => {
                                         nothing is pinned (the two columns would fill a tablet's width) and the
                                         table scrolls; below 768px tickets are cards. */}
                                     <tr className="bg-slate-50 text-[10px] font-black uppercase tracking-widest text-slate-400 border-b border-slate-100">
-                                        <SortableTh label="Ticket No" sortKey="ticketNo" sort={sort} onSort={isReport2 ? changeSort : null} className="pl-3 pr-2.5 py-3 whitespace-nowrap" />
+                                        {isReport2 ? (
+                                            // The cell shows the ticket number, its creation date and days pending
+                                            // (client, 2026-12-09); each sorts the list.
+                                            <th className="pl-3 pr-2.5 py-3 whitespace-nowrap" aria-sort={ariaSort(sort, ['ticketNo', 'createdAt', 'pending'])}>
+                                                <SortButton label="Ticket No" sortKey="ticketNo" sort={sort} onSort={changeSort} />
+                                                <div className="flex items-center gap-2 mt-1 text-[9px]">
+                                                    <SortButton label="Created" sortKey="createdAt" sort={sort} onSort={changeSort} />
+                                                    <SortButton label="Pending" sortKey="pending" sort={sort} onSort={changeSort} />
+                                                </div>
+                                            </th>
+                                        ) : (
+                                            <th className="pl-3 pr-2.5 py-3 whitespace-nowrap">Ticket No</th>
+                                        )}
                                         <SortableTh label="Status" sortKey="status" sort={sort} onSort={isReport2 ? changeSort : null} className="px-2.5 py-3" />
                                         <SortableTh label="Priority" sortKey="priority" sort={sort} onSort={isReport2 ? changeSort : null} className="px-2.5 py-3" />
-                                        {isReport2 && (
-                                            <>
-                                                <SortableTh label="Created On" sortKey="createdAt" sort={sort} onSort={changeSort} className="px-2.5 py-3 whitespace-nowrap" />
-                                                <SortableTh label="Pending From" sortKey="pending" sort={sort} onSort={changeSort} className="px-2.5 py-3 whitespace-nowrap" />
-                                            </>
-                                        )}
                                         <SortableTh label="Customer & Contact" sortKey="customer" sort={sort} onSort={isReport2 ? changeSort : null} className="px-2.5 py-3" />
                                         <SortableTh label="Subject" sortKey="subject" sort={sort} onSort={isReport2 ? changeSort : null} className="px-2.5 py-3" />
                                         <SortableTh label="Product Name" sortKey="productName" sort={sort} onSort={isReport2 ? changeSort : null} className="px-2.5 py-3" />
@@ -3028,7 +3051,20 @@ const CSMTickets = () => {
                                         return (
                                             <tr key={t._id} className="hover:bg-slate-50/50 transition-colors">
                                                 <td className="pl-3 pr-2.5 py-3">
-                                                    <div className="font-black text-slate-900 whitespace-nowrap">{t.ticketNo}</div>
+                                                    <div className="font-black text-slate-900 whitespace-nowrap" title={isReport2 ? `Branch: ${t.branchId?.name || 'No Branch'}` : undefined}>{t.ticketNo}</div>
+                                                    {isReport2 ? (
+                                                    // Report 2 (client, 2026-12-09): the creation date where Manual / System
+                                                    // was, and how long it has been pending where the branch was.
+                                                    <div className="flex items-center gap-1 mt-1">
+                                                        <span
+                                                            title={`Created ${formatDate(t.createdAt)}, ${ticketTime(t.createdAt)}`}
+                                                            className="inline-block whitespace-nowrap text-[9px] px-1.5 py-0.5 rounded-full font-black tracking-wide bg-slate-50 text-slate-600 border border-slate-200"
+                                                        >
+                                                            {formatDate(t.createdAt)}
+                                                        </span>
+                                                        <PendingDays ticket={t} compact />
+                                                    </div>
+                                                    ) : (
                                                     <div className="flex items-center gap-1 mt-1">
                                                         <span className={`inline-block whitespace-nowrap text-[9px] px-1.5 py-0.5 rounded-full font-black uppercase tracking-wide ${
                                                             isManual 
@@ -3041,6 +3077,7 @@ const CSMTickets = () => {
                                                             📍 {t.branchId?.name || 'No Branch'}
                                                         </span>
                                                     </div>
+                                                    )}
                                                 </td>
                                                 <td className="px-2.5 py-3">
                                                     <span className={`inline-block px-2 py-1 rounded-full text-[10px] font-black border uppercase tracking-wider text-center leading-tight ${statusStyles[t.status] || 'bg-slate-50 text-slate-500 border-slate-200'}`}>
@@ -3051,17 +3088,6 @@ const CSMTickets = () => {
                                                     <TicketPriorityBadge ticket={t} priorities={priorities} editable={canModifyTickets && inActiveBranch(t)} onChange={changeTicketPriority}
                                                         className="px-2 py-1 rounded-full text-xs font-bold text-white shadow-sm" />
                                                 </td>
-                                                {isReport2 && (
-                                                    <>
-                                                        <td className="px-2.5 py-3 whitespace-nowrap">
-                                                            <p className="text-[13px] font-bold text-slate-800 leading-snug">{formatDate(t.createdAt)}</p>
-                                                            <p className="text-[10px] font-bold text-slate-400 leading-snug">{ticketTime(t.createdAt)}</p>
-                                                        </td>
-                                                        <td className="px-2.5 py-3">
-                                                            <PendingDays ticket={t} />
-                                                        </td>
-                                                    </>
-                                                )}
                                                 <td className="px-2.5 py-3">
                                                     {/* Bounded width: a long name wraps onto 2-3 lines instead of widening the column */}
                                                     <div className="min-w-[10.5rem] max-w-[13.5rem] break-words">
@@ -3570,7 +3596,9 @@ const CSMTickets = () => {
                                 </button>
                             </div>
                             <SearchableSelect
-                                options={customerContacts.map(c => ({
+                                options={[...customerContacts]
+                                    .sort((a, b) => String(a.contactName || '').localeCompare(String(b.contactName || ''), 'en', { sensitivity: 'base' }))
+                                    .map(c => ({
                                     value: c._id,
                                     label: `${c.contactName}${c.isPrimary ? ' (Primary)' : ''}`
                                 }))}

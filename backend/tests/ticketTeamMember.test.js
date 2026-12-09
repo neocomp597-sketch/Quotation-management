@@ -34,6 +34,7 @@ const db = install((query) => {
     if (name === 'Ticket' && query.op === 'find') { ticketFindBypassedBranch.push(isBranchBypassed()); return []; }
     if (name === 'Ticket' && query.op === 'distinct') return [ulariaId, null];
     if (name === 'Branch' && query.op === 'find') return [{ _id: ulariaId, name: 'ULARIA', code: 'ULR' }];
+    if (name === 'Customer' && query.op === 'find') return [];
     if (name === 'Ticket' && query.op === 'countDocuments') return 0;
     return new Error(`unexpected query ${name}.${query.op}`);
 });
@@ -92,4 +93,16 @@ test("the team list names the branches of the team's tickets", async () => {
     assert.equal(res.statusCode, 200, JSON.stringify(res.body));
     assert.deepEqual(res.body.branches.map((b) => b.name), ['ULARIA']);
     assert.ok(db.queries('Ticket', 'distinct')[0].getOptions().bypassBranch);
+});
+
+test("the Customer filter of My Team Tickets lists the team's customers of every branch", async () => {
+    const res = makeRes();
+    await inBranch(() => ticketController.getTicketCustomers({ user: manager(), query: { tab: 'team' } }, res));
+    assert.equal(res.statusCode, 200, JSON.stringify(res.body));
+    const query = db.queries('Ticket', 'find')[0];
+    assert.ok(query.getOptions().bypassBranch);
+    assert.ok(query.getFilter().$and.some((c) => c.$or?.some((o) => o.createdBy?.$in?.some((id) => String(id) === String(saketId)))));
+    db.reset();
+    await inBranch(() => ticketController.getTicketCustomers({ user: manager(), query: {} }, makeRes()));
+    assert.ok(!db.queries('Ticket', 'find')[0].getOptions().bypassBranch, 'the other tabs keep the header branch');
 });
