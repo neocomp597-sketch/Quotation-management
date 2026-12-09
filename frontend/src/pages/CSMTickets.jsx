@@ -2791,10 +2791,12 @@ const CSMTickets = () => {
                 )}
             </div>
 
-            {/* Filters Toolbar */}
-            <div className="glass shadow-premium rounded-[2rem] p-6 bg-white border border-slate-100 flex flex-col md:flex-row gap-4 items-stretch md:items-center justify-between relative z-20">
-                <div className="flex-1 flex flex-col sm:flex-row items-stretch sm:items-center gap-3">
-                    <form onSubmit={handleSearchSubmit} className="flex-1 max-w-md relative">
+            {/* Filters Toolbar. The search keeps a usable width; when the filters do not fit beside it
+                they move to the next line (client, 2026-12-09: with the Branch and Team Member filters the
+                search box was squeezed until nothing typed could be seen). */}
+            <div className="glass shadow-premium rounded-[2rem] p-6 bg-white border border-slate-100 flex flex-col md:flex-row md:flex-wrap gap-4 items-stretch md:items-center justify-between relative z-20">
+                <div className="flex-1 md:min-w-[22rem] flex flex-col sm:flex-row items-stretch sm:items-center gap-3">
+                    <form onSubmit={handleSearchSubmit} className="flex-1 sm:min-w-[15rem] max-w-md relative">
                         <input
                             type="text"
                             placeholder="Search ticket no, customer, subject, invoice, serial no, engineer..."
