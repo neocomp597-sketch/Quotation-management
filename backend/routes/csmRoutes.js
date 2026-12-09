@@ -11,6 +11,7 @@ const warrantyAmcController = require('../controllers/warrantyAmcController');
 const kbController = require('../controllers/kbController');
 const csmMasterController = require('../controllers/csmMasterController');
 const complaintTypeController = require('../controllers/complaintTypeController');
+const discomAreaController = require('../controllers/discomAreaController');
 const customerContactController = require('../controllers/customerContactController');
 const rcaReportController = require('../controllers/rcaReportController');
 
@@ -138,6 +139,13 @@ router.delete('/masters/complaint-types/:id', protect, complaintTypeController.r
 router.post('/masters/complaint-types/:id/details', protect, complaintTypeController.addDetail);
 router.put('/masters/complaint-types/:id/details', protect, complaintTypeController.updateDetail);
 router.delete('/masters/complaint-types/:id/details', protect, complaintTypeController.removeDetail);
+
+// Discom, Circle, Division, Sub Division, Section (permissions: csm_masters, lists open to the ticket forms)
+router.get('/masters/discom-areas/template', protect, discomAreaController.template);
+router.get('/masters/discom-areas', protect, discomAreaController.getAll);
+router.post('/masters/discom-areas', protect, discomAreaController.create);
+router.put('/masters/discom-areas/:id', protect, discomAreaController.update);
+router.delete('/masters/discom-areas/:id', protect, discomAreaController.remove);
 
 // SLA Policies
 router.post('/masters/sla-policies', protect, csmMasterController.slaPolicies.create);

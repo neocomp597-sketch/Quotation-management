@@ -6,6 +6,7 @@ const Customer = require('../models/Customer');
 const User = require('../models/User');
 const CustomerContact = require('../models/CustomerContact');
 const ComplaintType = require('../models/ComplaintType');
+const DiscomArea = require('../models/DiscomArea');
 const { broadcastCrmUpdate } = require('../config/socket');
 const { mgrAccessCondition, mgr1FilterCondition } = require('../utils/mgrAccess');
 const { tenantStorage } = require('../middlewares/tenantContext');
@@ -62,6 +63,56 @@ const applyComplaintFields = async (ticketBody, companyId, existing = null) => {
     const listed = (type.details || []).find((value) => same(value, detail));
     if (detail && !listed && !keepsDetail) return `Select Details of Complaint from the list for ${type.name}.`;
     Object.assign(ticketBody, { complaintTypeId: type._id, complaintType: type.name, complaintDetail: listed || detail });
+    return null;
+};
+
+// The ticket's Discom, Circle, Division and Sub Division fields, top level first.
+const TICKET_DISCOM_LEVELS = [
+    { level: 'discom', idField: 'discomId', nameField: 'discomName', label: 'Discom' },
+    { level: 'circle', idField: 'circleId', nameField: 'circleName', label: 'Circle' },
+    { level: 'division', idField: 'divisionId', nameField: 'divisionName', label: 'Division' },
+    { level: 'subDivision', idField: 'subDivisionId', nameField: 'subDivisionName', label: 'Sub Division' },
+];
+
+/**
+ * Discom, Circle, Division and Sub Division of a ticket being saved (all optional, client
+ * 2026-12-09): entries of CSM Config, each under the one chosen before it. An entry made inactive
+ * since stays valid on a ticket that already has it. Sets the ids and the name copies in
+ * `ticketBody`; returns a message when the choice is not valid.
+ */
+const applyDiscomFields = async (ticketBody, companyId, existing = null) => {
+    TICKET_DISCOM_LEVELS.forEach(({ nameField }) => { delete ticketBody[nameField]; });
+    if (!TICKET_DISCOM_LEVELS.some(({ idField }) => ticketBody[idField] !== undefined)) return null;
+
+    const chosen = TICKET_DISCOM_LEVELS.map((step) => ({
+        ...step,
+        id: String((ticketBody[step.idField] !== undefined ? ticketBody[step.idField] : existing?.[step.idField]) || '').trim(),
+    }));
+    const ids = chosen.map(({ id }) => id).filter(Boolean);
+    if (ids.some((id) => !mongoose.Types.ObjectId.isValid(id))) return 'Select the Discom, Circle, Division and Sub Division from the lists.';
+    const areas = ids.length
+        ? await DiscomArea.find({ _id: { $in: ids }, companyId }).select('level name parentId status').lean()
+        : [];
+    const byId = new Map(areas.map((area) => [String(area._id), area]));
+
+    let parent = null;
+    let emptyAbove = null; // the first level left empty: nothing can be chosen below it
+    for (const step of chosen) {
+        if (!step.id) {
+            Object.assign(ticketBody, { [step.idField]: null, [step.nameField]: '' });
+            emptyAbove = emptyAbove || step;
+            continue;
+        }
+        if (emptyAbove) return `Select the ${emptyAbove.label} first.`;
+        const area = byId.get(step.id);
+        const kept = Boolean(existing?.[step.idField]) && String(existing[step.idField]) === step.id;
+        if (!area || area.level !== step.level || String(area.parentId || '') !== String(parent?._id || '')) {
+            return `Select a ${step.label} from the list${parent ? ` for ${parent.name}` : ''}.`;
+        }
+        if (area.status !== 'Active' && !kept) return `${step.label} ${area.name} is inactive. Select another one.`;
+        Object.assign(ticketBody, { [step.idField]: area._id, [step.nameField]: area.name });
+        parent = area;
+    }
     return null;
 };
 
@@ -178,6 +229,8 @@ exports.createTicket = async (req, res) => {
 
         const complaintError = await applyComplaintFields(ticketBody, companyId);
         if (complaintError) return res.status(400).json({ message: complaintError });
+        const discomError = await applyDiscomFields(ticketBody, companyId);
+        if (discomError) return res.status(400).json({ message: discomError });
 
         // Validate pincode is present and not empty
         if (!ticketBody.pincode || !String(ticketBody.pincode).trim()) {
@@ -349,6 +402,7 @@ const canViewTicketDetails = async (user, ticket) => {
     return Boolean(ticket?._id) && isHierarchyTicket(user, ticket._id);
 };
 exports.canViewTicketDetails = canViewTicketDetails;
+exports.applyDiscomFields = applyDiscomFields;
 
 /**
  * Whether the user may edit a ticket: admins and managers, the user who raised it, and the
@@ -1153,6 +1207,8 @@ exports.updateTicket = async (req, res) => {
 
         const complaintError = await applyComplaintFields(ticketBody, companyId, existingTicket);
         if (complaintError) return res.status(400).json({ message: complaintError });
+        const discomError = await applyDiscomFields(ticketBody, companyId, existingTicket);
+        if (discomError) return res.status(400).json({ message: discomError });
 
         // Contact person is optional: a selected contact refreshes the stored details,
         // clearing it removes them.

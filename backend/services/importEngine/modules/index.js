@@ -17,7 +17,8 @@ const IMPORT_MODULES = {
     tenders: require('./tenders'),
     tickets: require('./tickets'),
     warranties: require('./warranties'),
-    amcs: require('./amcs')
+    amcs: require('./amcs'),
+    'discom-areas': require('./discomAreas')
 };
 
 const getImportModule = (key) => (

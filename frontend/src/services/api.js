@@ -1133,6 +1133,13 @@ export const csmService = {
   updateComplaintDetail: (id, from, to) => api.put(`/csm/masters/complaint-types/${id}/details`, { from, to }),
   deleteComplaintDetail: (id, detail) => api.delete(`/csm/masters/complaint-types/${id}/details`, { params: { detail } }),
 
+  // Discom, Circle, Division, Sub Division, Section (params: level, parentId, active)
+  getDiscomAreas: (params) => api.get("/csm/masters/discom-areas", { params, cache: false }),
+  createDiscomArea: (data) => api.post("/csm/masters/discom-areas", data),
+  updateDiscomArea: (id, data) => api.put(`/csm/masters/discom-areas/${id}`, data),
+  deleteDiscomArea: (id) => api.delete(`/csm/masters/discom-areas/${id}`),
+  getDiscomAreaTemplate: () => api.get("/csm/masters/discom-areas/template", { responseType: "blob" }),
+
   getSources: () => api.get("/csm/masters/sources"),
   createSource: (data) => api.post("/csm/masters/sources", data),
   updateSource: (id, data) => api.put(`/csm/masters/sources/${id}`, data),

@@ -5,10 +5,15 @@ import { toast } from 'react-toastify';
 import { 
     MdCategory, MdSettings, MdPriorityHigh, 
     MdAssignmentTurnedIn, MdPeople, MdAdd, 
-    MdDelete, MdEdit, MdCloudDownload, MdBuild, MdArrowBack, MdReportProblem
+    MdDelete, MdEdit, MdCloudDownload, MdBuild, MdArrowBack, MdReportProblem,
+    MdElectricalServices, MdLocationCity, MdAccountTree, MdMap, MdPlace
 } from 'react-icons/md';
 import Modal from '../components/Modal';
 import ComplaintTypesMaster from '../components/ComplaintTypesMaster';
+import DiscomAreasMaster from '../components/DiscomAreasMaster';
+
+// Tabs with their own list (components/DiscomAreasMaster), client 2026-12-09.
+const DISCOM_TABS = { discoms: 'discom', circles: 'circle', divisions: 'division', subDivisions: 'subDivision', sections: 'section' };
 import SearchableSelect from '../components/SearchableSelect';
 import { useAuth } from '../context/AuthContext';
 import usePermission from '../hooks/usePermission';
@@ -62,7 +67,12 @@ const CSMMasters = ({ isCreatePage, isEditPage }) => {
         { id: 'sources', label: 'Ticket Sources', icon: <MdAssignmentTurnedIn size={20} /> },
         { id: 'designations', label: 'Designations', icon: <MdPeople size={20} /> },
         { id: 'teams', label: 'Service Teams', icon: <MdPeople size={20} /> },
-        { id: 'engineers', label: 'Engineers Master', icon: <MdBuild size={20} /> }
+        { id: 'engineers', label: 'Engineers Master', icon: <MdBuild size={20} /> },
+        { id: 'discoms', label: 'Discom', icon: <MdElectricalServices size={20} /> },
+        { id: 'circles', label: 'Circle', icon: <MdLocationCity size={20} /> },
+        { id: 'divisions', label: 'Division', icon: <MdAccountTree size={20} /> },
+        { id: 'subDivisions', label: 'Sub Division', icon: <MdMap size={20} /> },
+        { id: 'sections', label: 'Section', icon: <MdPlace size={20} /> }
     ];
 
     const fetchTerritories = async () => {
@@ -84,8 +94,8 @@ const CSMMasters = ({ isCreatePage, isEditPage }) => {
     };
 
     const fetchItems = async () => {
-        // Complaint Types has its own list (components/ComplaintTypesMaster)
-        if (activeTab === 'complaintTypes') {
+        // Complaint Types and the Discom tabs have their own lists (components/)
+        if (activeTab === 'complaintTypes' || DISCOM_TABS[activeTab]) {
             setItems([]);
             setLoading(false);
             return;
@@ -322,7 +332,7 @@ const CSMMasters = ({ isCreatePage, isEditPage }) => {
                         <MdCloudDownload size={18} />
                         Seed Defaults
                     </button>
-                    {activeTab !== 'engineers' && activeTab !== 'complaintTypes' && canCreate && (
+                    {activeTab !== 'engineers' && activeTab !== 'complaintTypes' && !DISCOM_TABS[activeTab] && canCreate && (
                         <button
                             onClick={() => handleOpenModal()}
                             className="flex items-center gap-2 px-6 py-3 bg-primary-600 hover:bg-primary-700 text-white font-black uppercase text-[10px] tracking-widest rounded-2xl transition-all shadow-lg shadow-primary-600/20 active:scale-95"
@@ -386,7 +396,7 @@ const CSMMasters = ({ isCreatePage, isEditPage }) => {
                         )}
                     </div>
                 )}
-                {activeTab === 'complaintTypes' ? <ComplaintTypesMaster /> : loading ? (
+                {activeTab === 'complaintTypes' ? <ComplaintTypesMaster /> : DISCOM_TABS[activeTab] ? <DiscomAreasMaster level={DISCOM_TABS[activeTab]} /> : loading ? (
                     <div className="flex flex-col items-center justify-center py-16 space-y-3">
                         <div className="w-12 h-12 border-4 border-primary-200 border-t-primary-600 rounded-full animate-spin"></div>
                         <p className="text-slate-400 font-bold uppercase text-xs tracking-widest">Loading Items...</p>

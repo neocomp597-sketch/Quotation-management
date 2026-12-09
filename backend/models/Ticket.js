@@ -60,6 +60,16 @@ const TicketSchema = new mongoose.Schema({
     complaintTypeId: { type: mongoose.Schema.Types.ObjectId, ref: 'ComplaintType', default: null },
     complaintType: { type: String, default: '' },
     complaintDetail: { type: String, default: '' },
+    // CSM Config > Discom, Circle, Division, Sub Division (client, 2026-12-09), each under the one
+    // before it. The names are the ticket's own copy, as for the complaint type.
+    discomId: { type: mongoose.Schema.Types.ObjectId, ref: 'DiscomArea', default: null },
+    discomName: { type: String, default: '' },
+    circleId: { type: mongoose.Schema.Types.ObjectId, ref: 'DiscomArea', default: null },
+    circleName: { type: String, default: '' },
+    divisionId: { type: mongoose.Schema.Types.ObjectId, ref: 'DiscomArea', default: null },
+    divisionName: { type: String, default: '' },
+    subDivisionId: { type: mongoose.Schema.Types.ObjectId, ref: 'DiscomArea', default: null },
+    subDivisionName: { type: String, default: '' },
     typeId: { type: mongoose.Schema.Types.ObjectId, ref: 'TicketType' },
     priorityId: { type: mongoose.Schema.Types.ObjectId, ref: 'Priority', required: true },
     pincode: { type: String, required: true },

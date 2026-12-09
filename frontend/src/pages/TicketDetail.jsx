@@ -677,6 +677,18 @@ const TicketDetail = () => {
                                 </div>
                             )}
 
+                            {/* Discom, Circle, Division, Sub Division (client, 2026-12-09) */}
+                            {ticket.discomName && (
+                                <div className="grid grid-cols-2 gap-2">
+                                    {[['Discom', ticket.discomName], ['Circle', ticket.circleName], ['Division', ticket.divisionName], ['Sub Division', ticket.subDivisionName]].map(([label, name]) => (
+                                        <div key={label} className="min-w-0">
+                                            <span className="block text-[10px] font-black uppercase tracking-widest text-slate-400">{label}</span>
+                                            <span className="block break-words">{name || '-'}</span>
+                                        </div>
+                                    ))}
+                                </div>
+                            )}
+
                             <div className="grid grid-cols-2 gap-2 pt-2 border-t border-slate-100">
                                 <div>
                                     <span className="block text-[10px] font-black uppercase tracking-widest text-slate-400">Invoice No</span>

@@ -18,6 +18,7 @@ import ImportWizard from '../components/import/ImportWizard';
 import AssetEntryDetails from '../components/AssetEntryDetails';
 import { openCallSheetWindow, printTicketCallSheet } from '../utils/ticketCallSheet';
 import { MobileCard, MobileCardActions, MobileCardHead, MobileCardList, MobileField, MobileFields } from '../components/SerialMobileCards';
+import { TicketDiscomFields } from '../components/DiscomAreasMaster';
 
 const statusStyles = {
     'Open': 'bg-emerald-50 text-emerald-600 border-emerald-200',
@@ -454,6 +455,10 @@ const CSMTickets = () => {
         type: 'Service',
         complaintTypeId: '',
         complaintDetail: '',
+        discomId: '',
+        circleId: '',
+        divisionId: '',
+        subDivisionId: '',
         issueTitle: '',
         description: ''
     });
@@ -528,6 +533,10 @@ const CSMTickets = () => {
         invoiceId: '',
         complaintTypeId: '',
         complaintDetail: '',
+        discomId: '',
+        circleId: '',
+        divisionId: '',
+        subDivisionId: '',
         issueTitle: '',
         description: '',
         source: 'Web Portal',
@@ -1717,6 +1726,10 @@ const CSMTickets = () => {
                 issueTitle: manualFormData.issueTitle,
                 complaintTypeId: manualFormData.complaintTypeId || null,
                 complaintDetail: manualFormData.complaintDetail || '',
+                discomId: manualFormData.discomId || null,
+                circleId: manualFormData.circleId || null,
+                divisionId: manualFormData.divisionId || null,
+                subDivisionId: manualFormData.subDivisionId || null,
                 description,
                 invoiceId: null,
                 isManual: true,
@@ -1768,6 +1781,10 @@ const CSMTickets = () => {
                 type: 'Service',
                 complaintTypeId: '',
                 complaintDetail: '',
+                discomId: '',
+                circleId: '',
+                divisionId: '',
+                subDivisionId: '',
                 issueTitle: '',
                 description: ''
             });
@@ -1820,6 +1837,10 @@ const CSMTickets = () => {
             invoiceId: '',
             complaintTypeId: '',
             complaintDetail: '',
+            discomId: '',
+            circleId: '',
+            divisionId: '',
+            subDivisionId: '',
             issueTitle: '',
             description: '',
             source: 'Web Portal',
@@ -2129,6 +2150,10 @@ const CSMTickets = () => {
                 'Problem Name': t.problemName || '',
                 'Type of Complaint': t.complaintType || '',
                 'Details of Complaint': t.complaintDetail || '',
+                'Discom': t.discomName || '',
+                'Circle': t.circleName || '',
+                'Division': t.divisionName || '',
+                'Sub Division': t.subDivisionName || '',
                 'Subject': t.issueTitle || '',
                 'Description': t.description || '',
                 'Priority': t.priorityId?.name || '',
@@ -3744,6 +3769,11 @@ const CSMTickets = () => {
                             labelClass="block text-[10px] font-black text-slate-400 uppercase tracking-widest mb-1"
                             firstClassName="lg:col-start-1"
                         />
+                        <TicketDiscomFields
+                            value={formData}
+                            onChange={(changes) => setFormData((prev) => ({ ...prev, ...changes }))}
+                            labelClass="block text-[10px] font-black text-slate-400 uppercase tracking-widest mb-1"
+                        />
                             </div>
                             )}
                         </div>
@@ -4668,6 +4698,11 @@ const CSMTickets = () => {
                             onChange={(changes) => setManualFormData((prev) => ({ ...prev, ...changes }))}
                             labelClass="block text-[10px] font-black text-slate-400 uppercase tracking-widest mb-1.5"
                             firstClassName="lg:col-start-1"
+                        />
+                        <TicketDiscomFields
+                            value={manualFormData}
+                            onChange={(changes) => setManualFormData((prev) => ({ ...prev, ...changes }))}
+                            labelClass="block text-[10px] font-black text-slate-400 uppercase tracking-widest mb-1.5"
                         />
 
                         {/* Subject */}
