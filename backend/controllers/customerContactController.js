@@ -2,6 +2,7 @@ const mongoose = require('mongoose');
 const CustomerContact = require('../models/CustomerContact');
 const Customer = require('../models/Customer');
 const Designation = require('../models/Designation');
+const { requestedViewBranches } = require('../utils/viewBranches');
 
 const normalizeBoolean = (value, fallback = true) => {
     if (typeof value === 'boolean') return value;
@@ -174,14 +175,19 @@ exports.getAll = async (req, res) => {
         }
         if (req.query.activeOnly !== 'false') filter.status = true;
 
-        // Only the contacts of the selected branch (tenantPlugin).
+        // Only the contacts of the selected branch (tenantPlugin), or of ?branchIds, each one a branch
+        // the user works in (Raise Ticket for a serial of another of the user's branches, 2026-12-10).
+        const viewBranches = await requestedViewBranches(req);
+        if (viewBranches) filter.$or = [{ branchId: { $in: viewBranches.map((branch) => branch._id) } }, { branchId: null }];
         const contacts = await CustomerContact.find(filter)
+            .setOptions(viewBranches ? { bypassBranch: true } : {})
             .populate('designationId', 'name')
             .sort({ isPrimary: -1, contactName: 1 })
             .lean();
 
         res.json(contacts);
     } catch (error) {
+        if (error.status) return res.status(error.status).json({ message: error.message, code: error.code });
         console.error('Error fetching customer contacts:', error);
         res.status(500).json({ message: error.message || 'Failed to fetch customer contacts' });
     }

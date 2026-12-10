@@ -246,6 +246,26 @@ const CSMTickets = () => {
     useEffect(() => {
         if (activeBranchId) setTicketBranch(prev => prev || String(activeBranchId));
     }, [activeBranchId]);
+    // A serial found in another of the user's branches (client, 2026-12-10): the ticket is raised
+    // in the branch the serial is saved in, with that branch's contacts and invoices. The server's
+    // lookup names the branch (getAssetSummary's ticketBranch); null for the selected branch's serials.
+    const [serialBranch, setSerialBranch] = useState(null);
+    const [manualSerialBranch, setManualSerialBranch] = useState(null);
+    const serialBranchParams = (branch) => (branch?._id ? { branchIds: String(branch._id) } : {});
+    // Picks the serial's branch on the form; a later serial of the selected branch puts the form
+    // back on the selected branch, unless the user has picked another branch meanwhile.
+    const applySerialBranch = (branch) => {
+        const next = branch?._id ? String(branch._id) : '';
+        const previous = serialBranch?._id ? String(serialBranch._id) : '';
+        setSerialBranch(branch?._id ? branch : null);
+        if (next) setTicketBranch(next);
+        else if (previous) setTicketBranch(current => (current === previous ? String(activeBranchId || '') : current));
+    };
+    const serialBranchNotice = (serialNo, branch) => {
+        if (branch?._id && String(branch._id) !== String(activeBranchId)) {
+            toast.info(`Serial No ${serialNo} is saved in ${branch.name}: the ticket will be raised in ${branch.name}.`, { toastId: 'serial-branch' });
+        }
+    };
     const isManagerOrAdmin = useMemo(() => {
         if (!user) return false;
         const role = String(user.role || '').toLowerCase();
@@ -589,6 +609,7 @@ const CSMTickets = () => {
         setFormData(prev => ({ ...prev, serialNumber: val, ...(edited ? { assetId: '' } : {}) }));
         if (edited) {
             setAssetSummary(null);
+            applySerialBranch(null);
             lastLookedUpSNRef.current = '';
             if (val.trim()) setGeneratedSerial('');
         }
@@ -624,6 +645,7 @@ const CSMTickets = () => {
 
     const handleManualSerialInputChange = async (val) => {
         setManualFormData(prev => ({ ...prev, serialNumber: val }));
+        setManualSerialBranch(null);
         const query = val ? String(val).trim() : '';
         if (query.length >= 1) {
             setIsSearchingManualSerials(true);
@@ -669,6 +691,8 @@ const CSMTickets = () => {
             const summaryParams = preloadedAsset?._id ? { assetId: preloadedAsset._id } : { serialNumber: cleanSN };
             const res = await csmService.getAssetSummary(summaryParams);
             const asset = res.data?.asset || preloadedAsset;
+            const foundBranch = res.data?.ticketBranch || null;
+            setManualSerialBranch(foundBranch);
             if (asset) {
                 let custName = asset.customerName || asset.customerId?.companyName || asset.customerId?.customerName || asset.customerNameStr || '';
                 let custId = asset.customerId?._id || (typeof asset.customerId === 'string' ? asset.customerId : '');
@@ -754,7 +778,7 @@ const CSMTickets = () => {
                 // Auto-fetch contacts for matched customer
                 if (custId && !String(custId).startsWith('cust_')) {
                     try {
-                        const contactsRes = await csmService.getCustomerContacts({ customerId: custId });
+                        const contactsRes = await csmService.getCustomerContacts({ customerId: custId, ...serialBranchParams(foundBranch) });
                         const contacts = contactsRes.data || [];
                         const primaryContact = contacts.find(c => c.isPrimary) || contacts[0];
                         if (primaryContact) {
@@ -775,11 +799,13 @@ const CSMTickets = () => {
                     } catch (e) {}
                 }
                 toast.success(`SR. No. "${asset.serialNumber || cleanSN}" found! Auto-filled details from Invoice Bulk Upload.`, { toastId: 'serial-autofill' });
+                serialBranchNotice(asset.serialNumber || cleanSN, foundBranch);
             } else {
                 toast.info('No matching serial number found in Invoice Bulk Upload. Continuing with manual entry.');
             }
         } catch (err) {
             if (err.response?.status === 404) {
+                setManualSerialBranch(null);
                 toast.info('No matching serial number found in Invoice Bulk Upload. Continuing with manual entry.');
             } else {
                 console.error('Error looking up manual serial number:', err);
@@ -1074,7 +1100,7 @@ const CSMTickets = () => {
 
     const getObjId = (obj) => typeof obj === 'object' && obj !== null ? String(obj._id || '') : String(obj || '');
 
-    const fetchCustomerInvoicesAndSalesInvoices = async (customerId) => {
+    const fetchCustomerInvoicesAndSalesInvoices = async (customerId, branchParams = {}) => {
         if (!customerId) {
             setInvoices([]);
             return [];
@@ -1082,7 +1108,7 @@ const CSMTickets = () => {
         try {
             const [voucherRes, assetRes] = await Promise.allSettled([
                 voucherService.getAll({ customerId, voucherType: 'Invoice' }),
-                csmService.getAssets({ customerId })
+                csmService.getAssets({ customerId, ...branchParams })
             ]);
 
             const extractArray = (result) => {
@@ -1141,8 +1167,8 @@ const CSMTickets = () => {
     // Fetch customer invoices when customer is selected in creation form
     useEffect(() => {
         if (formData.customerId) {
-            fetchCustomerInvoicesAndSalesInvoices(formData.customerId);
-            csmService.getCustomerContacts({ customerId: formData.customerId })
+            fetchCustomerInvoicesAndSalesInvoices(formData.customerId, serialBranchParams(serialBranch));
+            csmService.getCustomerContacts({ customerId: formData.customerId, ...serialBranchParams(serialBranch) })
                 .then(res => setCustomerContacts(Array.isArray(res?.data) ? res.data : (res?.data?.data || [])))
                 .catch(err => {
                     console.error('Error fetching customer contacts:', err);
@@ -1152,7 +1178,7 @@ const CSMTickets = () => {
             setInvoices([]);
             setCustomerContacts([]);
         }
-    }, [formData.customerId]);
+    }, [formData.customerId, serialBranch]);
 
     // Fetch assets dynamically when customer or product changes to auto-select serial number
     useEffect(() => {
@@ -1574,6 +1600,7 @@ const CSMTickets = () => {
                 const raisedIn = ticketBranchOptions.branches.find(b => String(b._id) === String(ticketBranch));
                 toast.info(`It was raised under ${raisedIn?.name || 'another branch'}. Switch to that branch at the top of the screen to see it.`);
             }
+            applySerialBranch(null);
             setManualImages({ front: null, back: null, left: null, right: null, invoice: null });
             setShowModal(false);
             setPageView('list');
@@ -1733,6 +1760,8 @@ const CSMTickets = () => {
                 description,
                 invoiceId: null,
                 isManual: true,
+                // A serial of another of the user's branches: raised in the serial's branch.
+                ...(manualSerialBranch?._id ? { branchId: String(manualSerialBranch._id) } : {}),
                 manualInvoiceNo: manualFormData.invoiceNo,
                 manualInvoiceDate: manualFormData.invoiceDate || null,
                 manualProductName: (!isManualProductText && manualFormData.productId)
@@ -1753,6 +1782,10 @@ const CSMTickets = () => {
             }
 
             toast.success('Manual Support ticket registered successfully!');
+            if (manualSerialBranch?._id && String(manualSerialBranch._id) !== String(activeBranchId)) {
+                toast.info(`It was raised under ${manualSerialBranch.name}. Switch to that branch at the top of the screen to see it.`);
+            }
+            setManualSerialBranch(null);
             setShowManualModal(false);
             setPageView('list');
             navigate({ pathname: '/csm/tickets', search: searchParams.toString() });
@@ -1848,6 +1881,7 @@ const CSMTickets = () => {
         };
         setFormData(form);
         latestFormRef.current = form;
+        applySerialBranch(null);
         setCustomerContacts([]);
         setAssetSummary(null);
         setShowAllProducts(false);
@@ -1885,6 +1919,8 @@ const CSMTickets = () => {
             const res = await csmService.getAssetSummary(summaryParams);
             if (!boxStillHolds(cleanSN)) return;
             const asset = res.data?.asset || preloadedAsset;
+            const foundBranch = res.data?.ticketBranch || null;
+            applySerialBranch(foundBranch);
 
             if (res.data) {
                 setAssetSummary(res.data);
@@ -2001,9 +2037,9 @@ const CSMTickets = () => {
                 let contactsList = [];
 
                 if (targetCustId) {
-                    invList = await fetchCustomerInvoicesAndSalesInvoices(targetCustId);
+                    invList = await fetchCustomerInvoicesAndSalesInvoices(targetCustId, serialBranchParams(foundBranch));
                     try {
-                        const contactsRes = await csmService.getCustomerContacts({ customerId: targetCustId });
+                        const contactsRes = await csmService.getCustomerContacts({ customerId: targetCustId, ...serialBranchParams(foundBranch) });
                         contactsList = contactsRes.data || [];
                         setCustomerContacts(contactsList);
                     } catch (e) {
@@ -2094,6 +2130,7 @@ const CSMTickets = () => {
                 fetchProblems({ productId: targetProdId || '', mgr4Category: mgr4Val || '' });
                 
                 toast.success(`Asset found! Auto-filled details for Serial No: ${asset.serialNumber || cleanSN}`, { toastId: 'serial-autofill' });
+                serialBranchNotice(asset.serialNumber || cleanSN, foundBranch);
                 if (res.data) {
                     const hasCoverage = res.data.warranty?.status === 'Active' || res.data.amc?.status === 'Active';
                     if (!hasCoverage) {
@@ -2108,6 +2145,7 @@ const CSMTickets = () => {
             }
         } catch (err) {
             if (err.response?.status === 404) {
+                applySerialBranch(null);
                 toast.info('No matching serial number found in Master or Transaction data. Continuing with manual entry.');
             } else {
                 console.error('Error looking up serial number:', err);
@@ -3233,6 +3271,7 @@ const CSMTickets = () => {
                             <button
                                 type="button"
                                 onClick={() => {
+                                    setManualSerialBranch(null);
                                     setPageView('manual');
                                 }}
                                 className="px-6 py-3.5 bg-slate-800 hover:bg-slate-900 text-white rounded-xl text-[10px] font-black uppercase tracking-widest transition-all active:scale-95 shadow-lg shadow-slate-800/10"

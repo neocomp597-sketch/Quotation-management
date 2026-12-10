@@ -15,7 +15,8 @@ const { customerPostalCodeOf, applyCustomerPostalCode } = require('../utils/cust
 const { loadDivisionSegmentLookup, resolveDivisionSegment } = require('../utils/divisionSegment');
 const { getMgrAccess, describeMgrAccess, accessCondition, mgrAccessCondition, accessAllowsProduct, canSeeProduct, MGR_ACCESS_DENIED } = require('../utils/mgrAccess');
 const { assetSearchConditions } = require('../utils/assetSearch');
-const { ANY_BRANCH, serialBranchScope, inScope } = require('../utils/customerBranchSerials');
+const { ANY_BRANCH, serialBranchScope, myBranchesScope, inScope } = require('../utils/customerBranchSerials');
+const { canUseBranch } = require('../utils/branchScope');
 
 // Division / Segment of an Invoice Bulk Upload record, shown as code + description.
 const DIVISION_POPULATE = { path: 'divisionId', select: 'code description status' };
@@ -1438,6 +1439,31 @@ exports.exportAssets = async (req, res) => {
 exports.exportAssets.requestedExportBranchIds = requestedExportBranchIds;
 exports.exportAssets.exportFileName = exportFileName;
 
+/**
+ * The branch a ticket is raised in for a serial found among the user's other branches (client,
+ * 2026-12-10): the branch the serial is saved in, else its customer's branch by the rule of
+ * utils/customerBranchSerials (an employee's home branch, then the Customer Master branch), the
+ * first one the user works in. Null when there is none.
+ */
+const serialTicketBranch = async (user, asset) => {
+    const EmployeeProfile = require('../models/EmployeeProfile');
+    const Branch = require('../models/Branch');
+    const customerId = asset.customerId?._id || asset.customerId;
+    const customer = isValidObjectId(customerId)
+        ? await Customer.findById(customerId).select('branchId employeeProfileId').setOptions(ANY_BRANCH).lean()
+        : null;
+    const employee = customer?.employeeProfileId
+        ? await EmployeeProfile.findById(customer.employeeProfileId).select('branchId').setOptions(ANY_BRANCH).lean()
+        : null;
+    const companyId = user?.companyId ? String(user.companyId) : undefined;
+    for (const id of [asset.branchId, employee?.branchId, customer?.branchId].filter(Boolean).map(String)) {
+        if (await canUseBranch(user, id, companyId)) {
+            return Branch.findOne({ _id: id, companyId: user.companyId }).select('name code').setOptions({ bypassTenant: true }).lean();
+        }
+    }
+    return null;
+};
+
 exports.getAssetSummary = async (req, res) => {
     try {
         const { assetId, serialNumber } = req.query;
@@ -1455,30 +1481,36 @@ exports.getAssetSummary = async (req, res) => {
         const scope = viewBranches
             ? { condition: viewBranchCondition(viewBranches), options: VIEW_BRANCH_OPTIONS }
             : await serialBranchScope();
-        let asset = null;
-        if (assetId && isValidObjectId(assetId)) {
-            asset = await Asset.findOne(inScope({ _id: assetId, companyId, ...access }, scope))
-                .setOptions(scope.options)
-                .populate({ path: 'customerId', select: 'customerName companyName externalCode gstin billingAddress mobile email', options: { bypassTenant: true } })
-                .populate(productMgrPopulate('basePrice mrp catalogType'))
-                .populate('invoiceId', 'voucherNumber date')
-                .populate(DIVISION_POPULATE)
-                .populate(SEGMENT_POPULATE)
-                .lean();
-        } else if (serialNumber) {
-            const cleanSN = String(serialNumber).trim();
-            const escapedSN = cleanSN.replace(/[-\/\\^$*+?.()|[\]{}]/g, '\\$&');
-            const assetQuery = { serialNumber: { $regex: new RegExp("^" + escapedSN + "$", "i") }, ...access };
-            if (companyId) assetQuery.companyId = companyId;
-
-            const matches = await Asset.find(inScope(assetQuery, scope))
-            .setOptions(scope.options)
+        // The Asset records of `query` within `rule` (a scope from utils/customerBranchSerials).
+        const loadAssets = (query, rule) => Asset.find(inScope(query, rule))
+            .setOptions(rule.options)
             .populate({ path: 'customerId', select: 'customerName companyName externalCode gstin billingAddress mobile email', options: { bypassTenant: true } })
             .populate(productMgrPopulate('basePrice mrp catalogType'))
             .populate('invoiceId', 'voucherNumber date')
             .populate(DIVISION_POPULATE)
             .populate(SEGMENT_POPULATE)
             .lean();
+        // Not among the selected branch's serials: a serial of another branch the user works in
+        // (client, 2026-12-10: a serial they can see in Invoice Bulk Upload is found when raising a
+        // ticket too, and the ticket is raised in the serial's branch, `ticketBranch` below).
+        let otherBranch = false;
+        const findAssets = async (query) => {
+            const found = await loadAssets(query, scope);
+            if (found.length || viewBranches) return found;
+            const mine = await loadAssets(query, await myBranchesScope(req));
+            otherBranch = mine.length > 0;
+            return mine;
+        };
+        let asset = null;
+        if (assetId && isValidObjectId(assetId)) {
+            asset = (await findAssets({ _id: assetId, companyId, ...access }))[0] || null;
+        } else if (serialNumber) {
+            const cleanSN = String(serialNumber).trim();
+            const escapedSN = cleanSN.replace(/[-\/\\^$*+?.()|[\]{}]/g, '\\$&');
+            const assetQuery = { serialNumber: { $regex: new RegExp("^" + escapedSN + "$", "i") }, ...access };
+            if (companyId) assetQuery.companyId = companyId;
+
+            const matches = await findAssets(assetQuery);
 
             if (matches.length > 0) {
                 const statusPriority = { 'SOLD': 1, 'ALLOCATED': 2, 'RETURNED': 3, 'RETURN': 3, 'IN_STOCK': 4, 'SCRAPPED': 5 };
@@ -1553,6 +1585,9 @@ exports.getAssetSummary = async (req, res) => {
         if (!asset) {
             return res.status(404).json({ message: 'Asset not found' });
         }
+        const ticketBranch = otherBranch ? await serialTicketBranch(req.user, asset) : null;
+        // The serial's own records, wherever they are, for a serial of another branch.
+        const related = otherBranch ? ANY_BRANCH : {};
 
         const now = new Date();
         
@@ -1591,7 +1626,7 @@ exports.getAssetSummary = async (req, res) => {
                 companyId,
                 startDate: { $lte: now },
                 endDate: { $gte: now }
-            }).lean();
+            }).setOptions(related).lean();
         }
 
         let openTicketsCount = 0;
@@ -1603,15 +1638,15 @@ exports.getAssetSummary = async (req, res) => {
                 assetId: validAssetId,
                 status: { $in: ['Open', 'Assigned', 'In Progress', 'Pending Customer', 'Escalated'] },
                 companyId
-            });
+            }).setOptions(related);
 
             closedTicketsCount = await Ticket.countDocuments({
                 assetId: validAssetId,
                 status: { $in: ['Resolved', 'Closed'] },
                 companyId
-            });
+            }).setOptions(related);
 
-            const tickets = await Ticket.find({ assetId: validAssetId, companyId }).select('_id').lean();
+            const tickets = await Ticket.find({ assetId: validAssetId, companyId }).select('_id').setOptions(related).lean();
             const ticketIds = tickets.map(t => t._id);
             
             if (ticketIds.length > 0) {
@@ -1620,6 +1655,7 @@ exports.getAssetSummary = async (req, res) => {
                     status: 'Completed',
                     companyId
                 })
+                .setOptions(related)
                 .sort({ scheduledDate: -1 })
                 .select('scheduledDate')
                 .lean();
@@ -1634,7 +1670,7 @@ exports.getAssetSummary = async (req, res) => {
             companyId,
             serialNumber: buildExactRegex(asset.serialNumber),
             ...access
-        }).sort({ createdAt: -1 }).lean();
+        }).setOptions(related).sort({ createdAt: -1 }).lean();
 
         // MGR 1-5 always reflect the current Product Master assignment, and the
         // postal code the current Customer Master pincode.
@@ -1650,7 +1686,9 @@ exports.getAssetSummary = async (req, res) => {
             ticketCounts: {
                 open: openTicketsCount,
                 closed: closedTicketsCount
-            }
+            },
+            // Set only for a serial of another of the user's branches: the branch its ticket is raised in.
+            ticketBranch
         });
     } catch (error) {
         if (error instanceof ExportRequestError) return res.status(error.status).json(error.body);
@@ -1867,9 +1905,9 @@ exports.searchSerialNumbers = async (req, res) => {
         // Search ALL registered assets in Invoice Bulk Upload for this company (within the
         // user's MGR access, utils/mgrAccess.js)
         const access = (await mgrAccessCondition(req)) || {};
-        // The serials of the selected branch and of its own customers (utils/customerBranchSerials).
-        const scope = await serialBranchScope();
-        const assets = await Asset.find(inScope({
+        // The serials of the selected branch and of its own customers (utils/customerBranchSerials);
+        // when none match, those of the user's other branches (client, 2026-12-10), as getAssetSummary.
+        const findAssets = (scope) => Asset.find(inScope({
             companyId,
             serialNumber: { $regex: escapedQuery, $options: 'i' },
             ...access
@@ -1881,6 +1919,8 @@ exports.searchSerialNumbers = async (req, res) => {
         .populate(productMgrPopulate('basePrice mrp'))
         .populate('invoiceId', 'voucherNumber date')
         .lean();
+        let assets = await findAssets(await serialBranchScope());
+        if (!assets.length) assets = await findAssets(await myBranchesScope(req));
 
         // Also search transaction history for historical serials registered in Invoice Bulk Upload
         const historyDocs = await AssetHistory.find({

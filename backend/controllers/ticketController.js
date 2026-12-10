@@ -238,24 +238,6 @@ exports.createTicket = async (req, res) => {
         }
         const cleanPincode = String(ticketBody.pincode).trim();
 
-        if (ticketBody.contactId) {
-            const contact = await CustomerContact.findOne({
-                _id: ticketBody.contactId,
-                customerId: ticketBody.customerId,
-                companyId
-            }).populate('designationId', 'name').lean();
-
-            if (!contact) {
-                return res.status(400).json({ message: 'Invalid contact person selected' });
-            }
-
-            ticketBody.contactName = contact.contactName || '';
-            ticketBody.contactDesignationId = contact.designationId?._id || null;
-            ticketBody.contactDesignation = contact.designationId?.name || '';
-            ticketBody.contactPhone = contact.mobileNo || '';
-            ticketBody.contactEmail = contact.email || '';
-        }
-
         // Branch: the one picked on the form (checked against the user's branch access), else
         // the active branch. Every new ticket belongs to one branch.
         const requestedBranch = parseTicketBranch(ticketBody.branchId);
@@ -268,6 +250,27 @@ exports.createTicket = async (req, res) => {
                 return res.status(403).json({ message: 'You do not have access to the selected branch.' });
             }
             ticketBranchId = requestedBranch.branchId;
+        }
+
+        if (ticketBody.contactId) {
+            // A contact of the ticket's branch (a ticket may be raised in another of the user's
+            // branches, for a serial saved there).
+            const contact = await CustomerContact.findOne({
+                _id: ticketBody.contactId,
+                customerId: ticketBody.customerId,
+                companyId,
+                ...(ticketBranchId ? { $or: [{ branchId: ticketBranchId }, { branchId: null }] } : {})
+            }).setOptions(ticketBranchId ? CROSS_BRANCH : {}).populate('designationId', 'name').lean();
+
+            if (!contact) {
+                return res.status(400).json({ message: 'Invalid contact person selected' });
+            }
+
+            ticketBody.contactName = contact.contactName || '';
+            ticketBody.contactDesignationId = contact.designationId?._id || null;
+            ticketBody.contactDesignation = contact.designationId?.name || '';
+            ticketBody.contactPhone = contact.mobileNo || '';
+            ticketBody.contactEmail = contact.email || '';
         }
         PROTECTED_TICKET_FIELDS.forEach(field => delete ticketBody[field]);
 
