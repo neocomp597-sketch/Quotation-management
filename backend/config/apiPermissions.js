@@ -171,6 +171,8 @@ const API_PERMISSION_RULES = [
         prefix: '/api/sales/analytics', key: 'sales_analytics',
         viewKeys: ['sales_analytics', 'sales_reports', 'sales_dashboard', 'sales_activities']
     },
+    { prefix: '/api/sales/revenue-analytics', key: 'sales_revenue_analytics' },
+    { prefix: '/api/sales/pricing-insights', key: 'sales_ai_pricing' },
 
     // ── Appointments ──────────────────────────────────────────────────────
     { prefix: '/api/meetings', key: 'meetings_list' },

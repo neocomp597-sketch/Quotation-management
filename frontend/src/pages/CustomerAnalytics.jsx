@@ -27,8 +27,6 @@ import {
 import { toast } from 'react-toastify';
 import {
     ResponsiveContainer,
-    AreaChart,
-    Area,
     BarChart,
     Bar,
     LineChart,
@@ -43,8 +41,11 @@ import {
     Legend
 } from 'recharts';
 import * as XLSX from 'xlsx';
-import { customerAnalyticsService, salespersonService, territoryService } from '../services/api';
-import { resolveImageUrl, formatDate } from '../utils/helpers';
+import ChartCard, { NoData } from '../components/ChartCard';
+import { customerAnalyticsService, territoryService, userService } from '../services/api';
+import { AXIS, CHART_COLORS, COLUMN, GRID } from '../utils/chartStyle';
+import { formatMoney, formatMoneyShort, formatPercent } from '../utils/formatters';
+import { resolveImageUrl, formatDate, formatDateTime } from '../utils/helpers';
 import { useAuth } from '../context/AuthContext';
 
 const TABS = [
@@ -60,6 +61,50 @@ const TABS = [
 
 const COLORS = ['#0d9488', '#f59e0b', '#8b5cf6', '#ef4444', '#5eead4', '#ec4899', '#10b981', '#64748b'];
 
+const CARD = 'bg-white dark:bg-slate-900/60 border border-slate-100 dark:border-slate-800 shadow-sm';
+const TONES = {
+    plain: 'text-slate-900 dark:text-slate-100',
+    good: 'text-emerald-600 dark:text-emerald-400',
+    watch: 'text-amber-600 dark:text-amber-400',
+    bad: 'text-rose-600 dark:text-rose-400',
+    main: 'text-primary-600 dark:text-primary-400'
+};
+const numberText = (value) => (value ?? 0).toLocaleString('en-IN');
+
+const FigureCard = ({ title, value, note, tone = 'plain' }) => (
+    <div className={`${CARD} p-6 rounded-[2rem] flex flex-col justify-between gap-3 min-h-36`}>
+        <span className="text-[10px] font-black uppercase text-slate-500 dark:text-slate-400 tracking-wider">{title}</span>
+        <span className={`text-2xl font-black leading-none break-words ${TONES[tone]}`}>{value}</span>
+        <span className="text-[11px] font-medium text-slate-500 dark:text-slate-400">{note}</span>
+    </div>
+);
+
+/** A list of the dashboard with its total, or what it means that the list is empty. */
+const ListCard = ({ title, count, empty, children }) => (
+    <div className={`${CARD} p-8 rounded-[2.5rem] space-y-6`}>
+        <h3 className="font-black text-slate-800 dark:text-slate-100 text-sm uppercase tracking-wider">
+            {title}{count ? ` (${numberText(count)})` : ''}
+        </h3>
+        {React.Children.count(children) ? <div className="space-y-4">{children}</div> : <NoData className="py-6">{empty}</NoData>}
+    </div>
+);
+
+const ListRow = ({ title, note, tag, tone = 'plain', onClick }) => (
+    <button
+        type="button"
+        onClick={onClick}
+        className="w-full flex items-center justify-between gap-3 text-left bg-slate-50 dark:bg-slate-800/40 hover:bg-slate-100 dark:hover:bg-slate-800 p-4 rounded-2xl transition-colors"
+    >
+        <span className="min-w-0">
+            <span className="block font-bold text-slate-900 dark:text-slate-100 text-sm truncate">{title}</span>
+            <span className="block text-xs font-medium text-slate-500 dark:text-slate-400 mt-0.5">{note}</span>
+        </span>
+        <span className={`shrink-0 text-xs font-black ${TONES[tone]}`}>{tag}</span>
+    </button>
+);
+
+const ratingsNote = (stats) => (stats.ratings ? `From ${numberText(stats.ratings)} ticket rating${stats.ratings === 1 ? '' : 's'}` : 'No ticket has been rated yet');
+
 const CustomerAnalytics = () => {
     const navigate = useNavigate();
     const { user } = useAuth();
@@ -71,9 +116,9 @@ const CustomerAnalytics = () => {
     const [segmentData, setSegmentData] = useState({});
     const [retentionData, setRetentionData] = useState([]);
     const [clvData, setClvData] = useState([]);
-    const [repeatData, setRepeatData] = useState([]);
-    const [outstandingData, setOutstandingData] = useState([]);
-    const [healthData, setHealthData] = useState({});
+    const [topCustomers, setTopCustomers] = useState([]);
+    const [growthData, setGrowthData] = useState({ months: [], quarters: [] });
+    const [satisfaction, setSatisfaction] = useState({ months: [] });
     
     // Filters State
     const [page, setPage] = useState(1);
@@ -103,10 +148,10 @@ const CustomerAnalytics = () => {
         const fetchFilterOptions = async () => {
             try {
                 const [ownersRes, terrRes] = await Promise.all([
-                    salespersonService.getAll(),
+                    userService.getAll(),
                     territoryService.getAll()
                 ]);
-                setOwners(ownersRes.data || []);
+                setOwners(Array.isArray(ownersRes.data) ? ownersRes.data : ownersRes.data?.data || []);
                 setTerritories(terrRes.data || []);
             } catch (err) {
                 console.error('Error fetching filter options:', err);
@@ -131,26 +176,26 @@ const CustomerAnalytics = () => {
                 segRes,
                 retRes,
                 clvRes,
-                repeatRes,
-                outRes,
-                healthRes
+                topRes,
+                growthRes,
+                satisfactionRes
             ] = await Promise.all([
                 customerAnalyticsService.getDashboardSummary(params),
                 customerAnalyticsService.getSegmentation(params),
                 customerAnalyticsService.getChurn(params),
                 customerAnalyticsService.getCLV(params),
-                customerAnalyticsService.getRepeatBusiness(params),
-                customerAnalyticsService.getOutstanding(params),
-                customerAnalyticsService.getHealth(params)
+                customerAnalyticsService.getTopCustomers(params),
+                customerAnalyticsService.getGrowth(params),
+                customerAnalyticsService.getSatisfaction(params)
             ]);
 
             setStats(summaryRes.data);
             setSegmentData(segRes.data);
             setRetentionData(retRes.data);
             setClvData(clvRes.data);
-            setRepeatData(repeatRes.data);
-            setOutstandingData(outRes.data);
-            setHealthData(healthRes.data);
+            setTopCustomers(topRes.data);
+            setGrowthData(growthRes.data);
+            setSatisfaction(satisfactionRes.data);
             
             // Also fetch table data
             fetchTableData();
@@ -492,207 +537,67 @@ const CustomerAnalytics = () => {
             {/* Tab Contents */}
             {activeTab === 'dashboard' && (
                 <div className="space-y-8">
-                    {/* KPI Cards Grid */}
-                    <div className="grid grid-cols-2 lg:grid-cols-4 xl:grid-cols-6 gap-6">
-                        <div className="bg-white dark:bg-slate-900/60 p-6 rounded-[2rem] border border-slate-100 dark:border-slate-800 shadow-sm flex flex-col justify-between h-36 relative overflow-hidden">
-                            <div className="absolute -top-4 -right-4 w-16 h-16 bg-primary-50 dark:bg-primary-950/40 rounded-full flex items-center justify-center text-primary-500 font-black text-xl">#</div>
-                            <span className="text-[10px] font-black uppercase text-slate-400 dark:text-slate-500 tracking-wider">Total Accounts</span>
-                            <span className="text-3xl font-black text-slate-900 dark:text-slate-100 leading-none mt-4">{stats.totalCustomers?.toLocaleString()}</span>
-                            <span className="text-[9px] font-bold text-slate-400 dark:text-slate-500 mt-2">Active database nodes</span>
-                        </div>
-
-                        <div className="bg-white dark:bg-slate-900/60 p-6 rounded-[2rem] border border-slate-100 dark:border-slate-800 shadow-sm flex flex-col justify-between h-36 relative overflow-hidden">
-                            <div className="absolute -top-4 -right-4 w-16 h-16 bg-emerald-50 dark:bg-emerald-950/40 rounded-full flex items-center justify-center text-emerald-500 font-black text-xl">●</div>
-                            <span className="text-[10px] font-black uppercase text-slate-400 dark:text-slate-500 tracking-wider">Active Customers</span>
-                            <span className="text-3xl font-black text-emerald-600 dark:text-emerald-400 leading-none mt-4">{stats.activeCustomers?.toLocaleString()}</span>
-                            <span className="text-[9px] font-bold text-emerald-500 dark:text-emerald-400 mt-2">Active transacting (90d)</span>
-                        </div>
-
-                        <div className="bg-white dark:bg-slate-900/60 p-6 rounded-[2rem] border border-slate-100 dark:border-slate-800 shadow-sm flex flex-col justify-between h-36 relative overflow-hidden">
-                            <span className="text-[10px] font-black uppercase text-slate-400 dark:text-slate-500 tracking-wider">Dormant Accounts</span>
-                            <span className="text-3xl font-black text-amber-500 leading-none mt-4">{stats.dormantCustomers?.toLocaleString()}</span>
-                            <span className="text-[9px] font-bold text-amber-500 mt-2">No transaction in 180 days</span>
-                        </div>
-
-                        <div className="bg-white dark:bg-slate-900/60 p-6 rounded-[2rem] border border-slate-100 dark:border-slate-800 shadow-sm flex flex-col justify-between h-36 relative overflow-hidden">
-                            <span className="text-[10px] font-black uppercase text-slate-400 dark:text-slate-500 tracking-wider">Lost Customers</span>
-                            <span className="text-3xl font-black text-rose-500 leading-none mt-4">{stats.lostCustomers?.toLocaleString()}</span>
-                            <span className="text-[9px] font-bold text-rose-500 mt-2">Marked as lost/churned</span>
-                        </div>
-
-                        <div className="bg-white dark:bg-slate-900/60 p-6 rounded-[2rem] border border-slate-100 dark:border-slate-800 shadow-sm flex flex-col justify-between h-36 relative overflow-hidden">
-                            <span className="text-[10px] font-black uppercase text-slate-400 dark:text-slate-500 tracking-wider">CLV (Cumulative)</span>
-                            <span className="text-3xl font-black text-primary-600 dark:text-primary-400 leading-none mt-4">₹{Math.round(stats.totalCustomers * stats.averageRevenuePerCustomer).toLocaleString()}</span>
-                            <span className="text-[9px] font-bold text-primary-500 dark:text-primary-400 mt-2">Gross customer revenue</span>
-                        </div>
-
-                        <div className="bg-white dark:bg-slate-900/60 p-6 rounded-[2rem] border border-slate-100 dark:border-slate-800 shadow-sm flex flex-col justify-between h-36 relative overflow-hidden bg-gradient-to-br from-rose-50 to-white dark:from-rose-950/30 dark:to-slate-900 border-rose-100 dark:border-rose-900/40">
-                            <span className="text-[10px] font-black uppercase text-rose-700 dark:text-rose-400 tracking-wider">Receivables</span>
-                            <span className="text-3xl font-black text-rose-600 dark:text-rose-400 leading-none mt-4">₹{stats.outstandingReceivables?.toLocaleString()}</span>
-                            <span className="text-[9px] font-bold text-rose-500 dark:text-rose-400 mt-2">Total outstanding balance</span>
-                        </div>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6">
+                        <FigureCard title="Total Accounts" value={numberText(stats.totalCustomers)} note="Customers, without your own employees" />
+                        <FigureCard title="Active Customers" value={numberText(stats.activeCustomers)} note="Invoiced in the last 90 days" tone="good" />
+                        <FigureCard title="Dormant Accounts" value={numberText(stats.dormantCustomers)} note="Bought before, no invoice for 180 days" tone="watch" />
+                        <FigureCard title="Lost Customers" value={numberText(stats.lostCustomers)} note="Customers with the status Lost" tone="bad" />
+                        <FigureCard
+                            title="Total Invoiced"
+                            value={stats.totalInvoices ? formatMoney(stats.totalRevenue) : '-'}
+                            note={stats.totalInvoices ? `${numberText(stats.totalInvoices)} invoice${stats.totalInvoices === 1 ? '' : 's'} since the start` : 'No invoice yet'}
+                            tone="main"
+                        />
+                        <FigureCard title="Receivables" value={formatMoney(stats.outstandingReceivables)} note="Outstanding balance typed in the customer records" tone="bad" />
                     </div>
 
-                    {/* Secondary Metrics row */}
-                    <div className="grid grid-cols-2 lg:grid-cols-4 gap-6">
-                        <div className="bg-white dark:bg-slate-900/60 p-6 rounded-3xl border border-slate-100 dark:border-slate-800 shadow-sm flex justify-between items-center gap-4">
-                            <div>
-                                <div className="text-[10px] font-black text-slate-400 dark:text-slate-500 uppercase tracking-widest">NPS Customer Index</div>
-                                <div className="text-2xl font-black text-slate-900 dark:text-slate-100 mt-1">+{stats.nps}</div>
-                            </div>
-                            <div className="h-10 w-10 bg-primary-50 dark:bg-primary-950/50 rounded-xl flex items-center justify-center text-primary-600 dark:text-primary-400 font-bold text-sm">
-                                NPS
-                            </div>
-                        </div>
-                        <div className="bg-white dark:bg-slate-900/60 p-6 rounded-3xl border border-slate-100 dark:border-slate-800 shadow-sm flex justify-between items-center gap-4">
-                            <div>
-                                <div className="text-[10px] font-black text-slate-400 dark:text-slate-500 uppercase tracking-widest">CSAT Score %</div>
-                                <div className="text-2xl font-black text-slate-900 dark:text-slate-100 mt-1">{stats.csat}%</div>
-                            </div>
-                            <div className="h-10 w-10 bg-emerald-50 dark:bg-emerald-950/50 rounded-xl flex items-center justify-center text-emerald-600 dark:text-emerald-400 font-bold text-sm">
-                                CSAT
-                            </div>
-                        </div>
-                        <div className="bg-white dark:bg-slate-900/60 p-6 rounded-3xl border border-slate-100 dark:border-slate-800 shadow-sm flex justify-between items-center gap-4">
-                            <div>
-                                <div className="text-[10px] font-black text-slate-400 dark:text-slate-500 uppercase tracking-widest">Collection Cycle</div>
-                                <div className="text-2xl font-black text-slate-900 dark:text-slate-100 mt-1">{stats.averageCollectionDays} Days</div>
-                            </div>
-                            <div className="h-10 w-10 bg-rose-50 dark:bg-rose-950/50 rounded-xl flex items-center justify-center text-rose-600 dark:text-rose-400 font-bold text-sm">
-                                DSO
-                            </div>
-                        </div>
-                        <div className="bg-white dark:bg-slate-900/60 p-6 rounded-3xl border border-slate-100 dark:border-slate-800 shadow-sm flex justify-between items-center gap-4">
-                            <div>
-                                <div className="text-[10px] font-black text-slate-400 dark:text-slate-500 uppercase tracking-widest">Retention Rate</div>
-                                <div className="text-2xl font-black text-slate-900 dark:text-slate-100 mt-1">{stats.customerRetentionRate}%</div>
-                            </div>
-                            <div className="h-10 w-10 bg-primary-50 dark:bg-primary-950/50 rounded-xl flex items-center justify-center text-primary-600 dark:text-primary-400 font-bold text-sm">
-                                CRR
-                            </div>
-                        </div>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6">
+                        <FigureCard title="NPS" value={stats.nps > 0 ? `+${stats.nps}` : stats.nps ?? '-'} note={ratingsNote(stats)} />
+                        <FigureCard title="CSAT" value={formatPercent(stats.csat)} note={ratingsNote(stats)} />
+                        <FigureCard title="Average Invoice" value={formatMoney(stats.averageInvoiceValue)} note={stats.totalInvoices ? 'With GST' : 'No invoice yet'} />
+                        <FigureCard
+                            title="Retention Rate"
+                            value={formatPercent(stats.customerRetentionRate)}
+                            note={stats.customerRetentionRate === null ? 'Needs invoices that are more than 12 months old' : 'Bought in the year before and again in the last 12 months'}
+                        />
                     </div>
 
-                    {/* AI Insights Placeholder Panel (Future Proofing) */}
-                    <div className="bg-gradient-to-r from-violet-50 via-primary-50 to-primary-50 dark:from-slate-900 dark:via-primary-950/50 dark:to-slate-900 p-6 rounded-[2.5rem] border border-primary-100/50 dark:border-primary-900/50 shadow-sm relative overflow-hidden">
-                        <div className="absolute top-0 right-0 p-8 opacity-10"><MdAutorenew size={120} className="animate-spin-slow text-primary-700 dark:text-primary-400" /></div>
-                        <div className="flex items-center gap-3">
-                            <span className="flex h-3.5 w-3.5 relative">
-                                <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-primary-400 opacity-75"></span>
-                                <span className="relative inline-flex rounded-full h-3.5 w-3.5 bg-primary-600"></span>
-                            </span>
-                            <h3 className="font-black text-primary-950 dark:text-primary-200 uppercase tracking-wider text-sm">AI CRM Intelligence Engine (Placeholder)</h3>
-                        </div>
-                        <div className="grid grid-cols-1 md:grid-cols-3 gap-6 mt-6">
-                            <div className="bg-white/80 dark:bg-slate-900/80 backdrop-blur-md p-5 rounded-2xl border border-white/55 dark:border-slate-800">
-                                <h4 className="font-black text-xs text-rose-700 dark:text-rose-400 uppercase tracking-wider">⚠️ Accounts Likely To Churn</h4>
-                                <p className="text-slate-500 dark:text-slate-400 text-xs mt-1">Detects transaction drops and support escalations.</p>
-                                <div className="mt-3 flex flex-col gap-1.5">
-                                    <div className="flex items-center justify-between text-xs font-bold text-slate-800 dark:text-slate-200">
-                                        <span>Beta Builders Ltd</span>
-                                        <span className="text-rose-600 dark:text-rose-400 bg-rose-50 dark:bg-rose-950/60 px-2 py-0.5 rounded text-[10px] font-black">82% CHURN PROB</span>
-                                    </div>
-                                    <div className="flex items-center justify-between text-xs font-bold text-slate-800 dark:text-slate-200">
-                                        <span>Ganga Enterprises</span>
-                                        <span className="text-rose-600 dark:text-rose-400 bg-rose-50 dark:bg-rose-950/60 px-2 py-0.5 rounded text-[10px] font-black">74% CHURN PROB</span>
-                                    </div>
-                                </div>
-                            </div>
-                            <div className="bg-white/80 dark:bg-slate-900/80 backdrop-blur-md p-5 rounded-2xl border border-white/55 dark:border-slate-800">
-                                <h4 className="font-black text-xs text-emerald-700 dark:text-emerald-400 uppercase tracking-wider">🚀 Upsell Opportunities</h4>
-                                <p className="text-slate-500 dark:text-slate-400 text-xs mt-1">Predicts CLV expansions based on order patterns.</p>
-                                <div className="mt-3 flex flex-col gap-1.5">
-                                    <div className="flex items-center justify-between text-xs font-bold text-slate-800 dark:text-slate-200">
-                                        <span>Sarah Smith (Alpha)</span>
-                                        <span className="text-emerald-600 dark:text-emerald-400 bg-emerald-50 dark:bg-emerald-950/60 px-2 py-0.5 rounded text-[10px] font-black">92% UPSELL FIT</span>
-                                    </div>
-                                    <div className="flex items-center justify-between text-xs font-bold text-slate-800 dark:text-slate-200">
-                                        <span>Western Supplies</span>
-                                        <span className="text-emerald-600 dark:text-emerald-400 bg-emerald-50 dark:bg-emerald-950/60 px-2 py-0.5 rounded text-[10px] font-black">85% UPSELL FIT</span>
-                                    </div>
-                                </div>
-                            </div>
-                            <div className="bg-white/80 dark:bg-slate-900/80 backdrop-blur-md p-5 rounded-2xl border border-white/55 dark:border-slate-800">
-                                <h4 className="font-black text-xs text-primary-700 dark:text-primary-400 uppercase tracking-wider">🧩 Cross-Sell Fitment</h4>
-                                <p className="text-slate-500 dark:text-slate-400 text-xs mt-1">Suggests product bundles that match customer assets.</p>
-                                <div className="mt-3 flex flex-col gap-1.5">
-                                    <div className="flex items-center justify-between text-xs font-bold text-slate-800 dark:text-slate-200">
-                                        <span>JD Interiors</span>
-                                        <span className="text-primary-600 dark:text-primary-400 bg-primary-50 dark:bg-primary-950/60 px-2 py-0.5 rounded text-[10px] font-black">C&R PANELS</span>
-                                    </div>
-                                    <div className="flex items-center justify-between text-xs font-bold text-slate-800 dark:text-slate-200">
-                                        <span>Metro Source</span>
-                                        <span className="text-primary-600 dark:text-primary-400 bg-primary-50 dark:bg-primary-950/60 px-2 py-0.5 rounded text-[10px] font-black">AMC PACKS</span>
-                                    </div>
-                                </div>
-                            </div>
-                        </div>
-                    </div>
-
-                    {/* Quick Widgets section */}
                     <div className="grid grid-cols-1 xl:grid-cols-3 gap-8">
-                        {/* New Customers today */}
-                        <div className="bg-white dark:bg-slate-900/60 p-8 rounded-[2.5rem] border border-slate-100 dark:border-slate-800 shadow-sm space-y-6">
-                            <h3 className="font-black text-slate-800 dark:text-slate-100 text-sm uppercase tracking-wider">New Customers Today</h3>
-                            <div className="space-y-4">
-                                <div className="flex items-center justify-between bg-slate-50 dark:bg-slate-800/40 p-4 rounded-2xl">
-                                    <div>
-                                        <div className="font-bold text-slate-900 dark:text-slate-100 text-sm">Ganesh Electricals</div>
-                                        <div className="text-[10px] font-black text-slate-400 dark:text-slate-500 uppercase tracking-widest mt-0.5">Maharashtra • Retail</div>
-                                    </div>
-                                    <span className="text-xs font-black text-primary-600 dark:text-primary-400">TODAY 11:30 AM</span>
-                                </div>
-                                <div className="flex items-center justify-between bg-slate-50 dark:bg-slate-800/40 p-4 rounded-2xl">
-                                    <div>
-                                        <div className="font-bold text-slate-900 dark:text-slate-100 text-sm">Apex Infrastructure</div>
-                                        <div className="text-[10px] font-black text-slate-400 dark:text-slate-500 uppercase tracking-widest mt-0.5">Gujarat • Corporate</div>
-                                    </div>
-                                    <span className="text-xs font-black text-primary-600 dark:text-primary-400">TODAY 09:15 AM</span>
-                                </div>
-                            </div>
-                        </div>
-
-                        {/* Customers at Risk */}
-                        <div className="bg-white dark:bg-slate-900/60 p-8 rounded-[2.5rem] border border-slate-100 dark:border-slate-800 shadow-sm space-y-6">
-                            <h3 className="font-black text-slate-800 dark:text-slate-100 text-sm uppercase tracking-wider">Accounts At Risk</h3>
-                            <div className="space-y-4">
-                                <div className="flex items-center justify-between bg-rose-50/50 dark:bg-rose-950/30 p-4 rounded-2xl border border-rose-100/50 dark:border-rose-900/40">
-                                    <div>
-                                        <div className="font-bold text-slate-900 dark:text-slate-100 text-sm">JD Interiors & Designs</div>
-                                        <div className="text-[10px] font-black text-slate-400 dark:text-slate-500 uppercase tracking-widest mt-0.5">Health score: 42/100</div>
-                                    </div>
-                                    <span className="text-[10px] font-black text-rose-700 dark:text-rose-300 bg-rose-50 dark:bg-rose-950/60 px-2.5 py-1 rounded-lg">RED ZONE</span>
-                                </div>
-                                <div className="flex items-center justify-between bg-amber-50/50 dark:bg-amber-950/30 p-4 rounded-2xl border border-amber-100/50 dark:border-amber-900/40">
-                                    <div>
-                                        <div className="font-bold text-slate-900 dark:text-slate-100 text-sm">Alpha Builders Pvt Ltd</div>
-                                        <div className="text-[10px] font-black text-slate-400 dark:text-slate-500 uppercase tracking-widest mt-0.5">Health score: 58/100</div>
-                                    </div>
-                                    <span className="text-[10px] font-black text-amber-700 dark:text-amber-300 bg-amber-50 dark:bg-amber-950/60 px-2.5 py-1 rounded-lg">WATCH ZONE</span>
-                                </div>
-                            </div>
-                        </div>
-
-                        {/* Pending follow ups */}
-                        <div className="bg-white dark:bg-slate-900/60 p-8 rounded-[2.5rem] border border-slate-100 dark:border-slate-800 shadow-sm space-y-6">
-                            <h3 className="font-black text-slate-800 dark:text-slate-100 text-sm uppercase tracking-wider">Pending Follow-ups</h3>
-                            <div className="space-y-4">
-                                <div className="flex items-center justify-between bg-slate-50 dark:bg-slate-800/40 p-4 rounded-2xl">
-                                    <div>
-                                        <div className="font-bold text-slate-900 dark:text-slate-100 text-sm">Contract Renewal Meeting</div>
-                                        <div className="text-[10px] font-black text-slate-400 dark:text-slate-500 uppercase tracking-widest mt-0.5">With Rohit Mehta (Western Trade)</div>
-                                    </div>
-                                    <span className="text-xs font-black text-slate-600 dark:text-slate-400">TOMORROW</span>
-                                </div>
-                                <div className="flex items-center justify-between bg-slate-50 dark:bg-slate-800/40 p-4 rounded-2xl">
-                                    <div>
-                                        <div className="font-bold text-slate-900 dark:text-slate-100 text-sm">Technical SLA Support Check</div>
-                                        <div className="text-[10px] font-black text-slate-400 dark:text-slate-500 uppercase tracking-widest mt-0.5">With Sarah Smith (Alpha Builders)</div>
-                                    </div>
-                                    <span className="text-xs font-black text-slate-600 dark:text-slate-400">IN 3 DAYS</span>
-                                </div>
-                            </div>
-                        </div>
+                        <ListCard title="New Customers Today" count={stats.newToday?.count} empty="No customer was added today.">
+                            {(stats.newToday?.customers || []).map((customer) => (
+                                <ListRow
+                                    key={customer._id}
+                                    title={customer.name}
+                                    note={[customer.state, customer.segment].filter(Boolean).join(' • ') || 'No state or segment'}
+                                    tag={formatDateTime(customer.createdAt).split(', ')[1]}
+                                    onClick={() => navigate(`/customers/${customer._id}/360`)}
+                                />
+                            ))}
+                        </ListCard>
+                        <ListCard title="Accounts That Need Attention" count={stats.needAttention?.count} empty="No customer has a low health score.">
+                            {(stats.needAttention?.customers || []).map((customer) => (
+                                <ListRow
+                                    key={customer._id}
+                                    title={customer.name}
+                                    note={`Health score: ${customer.score}/100`}
+                                    tag={customer.status}
+                                    tone={customer.status === 'At Risk' ? 'bad' : 'watch'}
+                                    onClick={() => navigate(`/customers/${customer._id}/360`)}
+                                />
+                            ))}
+                        </ListCard>
+                        <ListCard title="Pending Follow-ups" count={stats.followUps?.count} empty="No open enquiry has a follow-up date.">
+                            {(stats.followUps?.enquiries || []).map((enquiry) => (
+                                <ListRow
+                                    key={enquiry._id}
+                                    title={enquiry.name || enquiry.enquiryNo}
+                                    note={`Enquiry ${enquiry.enquiryNo}${enquiry.overdue ? ' • overdue' : ''}`}
+                                    tag={formatDate(enquiry.followUpDate)}
+                                    tone={enquiry.overdue ? 'bad' : 'plain'}
+                                    onClick={() => navigate('/enquiries')}
+                                />
+                            ))}
+                        </ListCard>
                     </div>
                 </div>
             )}
@@ -738,7 +643,7 @@ const CustomerAnalytics = () => {
                                         onClick={() => navigate(`/customers/${c._id}/360`)}
                                         className="hover:bg-slate-50/60 transition-all cursor-pointer group"
                                     >
-                                        <td className="px-6 py-5 text-slate-400 group-hover:text-primary-600 transition-colors font-semibold">{c.customerName}</td>
+                                        <td className="px-6 py-5 text-slate-400 group-hover:text-primary-600 transition-colors font-semibold">{c.externalCode || '-'}</td>
                                         <td className="px-6 py-5">
                                             <div className="flex items-center gap-3">
                                                 <div className="h-8 w-8 rounded-lg bg-slate-50 border border-slate-100 p-1 flex-shrink-0">
@@ -764,17 +669,18 @@ const CustomerAnalytics = () => {
                                                 {c.segment || 'Retail'}
                                             </span>
                                         </td>
-                                        <td className="px-6 py-5 text-right font-mono text-rose-600">₹{(c.outstanding || 0).toLocaleString()}</td>
-                                        <td className="px-6 py-5 text-right font-mono text-primary-600">₹{(c.clv || 0).toLocaleString()}</td>
+                                        <td className="px-6 py-5 text-right font-mono text-rose-600">{formatMoney(c.outstanding || 0)}</td>
+                                        <td className="px-6 py-5 text-right font-mono text-primary-600">{formatMoney(c.clv || 0)}</td>
                                         <td className="px-6 py-5 text-center font-mono">{c.invoiceCount || 0}</td>
                                         <td className="px-6 py-5">
                                             <div className="flex items-center gap-2">
                                                 <span className={`h-2.5 w-2.5 rounded-full ${
                                                     c.health?.color === 'green' ? 'bg-emerald-500' :
                                                     c.health?.color === 'blue' ? 'bg-primary-500' :
-                                                    c.health?.color === 'yellow' ? 'bg-amber-400' : 'bg-rose-500'
+                                                    c.health?.color === 'yellow' ? 'bg-amber-400' :
+                                                    c.health?.color === 'red' ? 'bg-rose-500' : 'bg-slate-300'
                                                 }`}></span>
-                                                <span className="font-bold text-xs">{c.health?.score || 70} ({c.health?.status || 'Good'})</span>
+                                                <span className="font-bold text-xs">{c.health?.score === null ? 'No data' : `${c.health?.score} (${c.health?.status})`}</span>
                                             </div>
                                         </td>
                                         <td className="px-6 py-5">
@@ -892,86 +798,74 @@ const CustomerAnalytics = () => {
             {/* TAB: Growth Analytics */}
             {activeTab === 'growth' && (
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-8">
-                    <div className="bg-white p-8 rounded-[2.5rem] border border-slate-100 shadow-sm space-y-6">
-                        <h3 className="font-black text-slate-800 text-sm uppercase tracking-wider">Customer Acquisition Trend</h3>
-                        <div className="h-80">
-                            <ResponsiveContainer width="100%" height="100%">
-                                <AreaChart data={repeatData}>
-                                    <defs>
-                                        <linearGradient id="growthColor" x1="0" y1="0" x2="0" y2="1">
-                                            <stop offset="5%" stopColor="#0d9488" stopOpacity={0.3}/>
-                                            <stop offset="95%" stopColor="#0d9488" stopOpacity={0}/>
-                                        </linearGradient>
-                                    </defs>
-                                    <CartesianGrid strokeDasharray="3 3" vertical={false} />
-                                    <XAxis dataKey="month" tick={{ fontSize: 10, fontWeight: 'bold' }} />
-                                    <YAxis tick={{ fontSize: 10, fontWeight: 'bold' }} />
-                                    <Tooltip />
-                                    <Area type="monotone" dataKey="newCustomers" name="New Acquisitions" stroke="#0d9488" fillOpacity={1} fill="url(#growthColor)" strokeWidth={3} />
-                                </AreaChart>
-                            </ResponsiveContainer>
-                        </div>
-                    </div>
+                    <ChartCard
+                        title="New Customers by Month"
+                        note="Customers added to ARCRM, imports included"
+                        empty={growthData.months.some((row) => row.newCustomers) ? '' : 'No customer was added in the last 6 months.'}
+                    >
+                        <BarChart data={growthData.months}>
+                            <CartesianGrid {...GRID} />
+                            <XAxis dataKey="month" {...AXIS} />
+                            <YAxis {...AXIS} width={48} allowDecimals={false} />
+                            <Tooltip cursor={{ fill: 'rgba(148, 163, 184, 0.12)' }} />
+                            <Bar dataKey="newCustomers" name="New customers" fill={CHART_COLORS.main} {...COLUMN} />
+                        </BarChart>
+                    </ChartCard>
 
-                    <div className="bg-white p-8 rounded-[2.5rem] border border-slate-100 shadow-sm space-y-6">
-                        <h3 className="font-black text-slate-800 text-sm uppercase tracking-wider">Quarterly Lead Conversion Rate</h3>
-                        <div className="h-80">
-                            <ResponsiveContainer width="100%" height="100%">
-                                <BarChart data={[
-                                    { quarter: 'Q1 FY26', rate: 42 },
-                                    { quarter: 'Q2 FY26', rate: 48 },
-                                    { quarter: 'Q3 FY26', rate: 52 },
-                                    { quarter: 'Q4 FY26', rate: 56 }
-                                ]}>
-                                    <CartesianGrid strokeDasharray="3 3" vertical={false} />
-                                    <XAxis dataKey="quarter" tick={{ fontSize: 10, fontWeight: 'bold' }} />
-                                    <YAxis tick={{ fontSize: 10, fontWeight: 'bold' }} unit="%" />
-                                    <Tooltip />
-                                    <Bar dataKey="rate" name="Conversion Rate" fill="#10b981" radius={[8, 8, 0, 0]} />
-                                </BarChart>
-                            </ResponsiveContainer>
-                        </div>
-                    </div>
+                    <ChartCard
+                        title="Enquiries Won by Quarter"
+                        note="Share of the quarter's enquiries that are Finalized or PO Received"
+                        empty={growthData.quarters.some((row) => row.enquiries) ? '' : 'No enquiry in the last 4 quarters.'}
+                    >
+                        <BarChart data={growthData.quarters}>
+                            <CartesianGrid {...GRID} />
+                            <XAxis dataKey="quarter" {...AXIS} />
+                            <YAxis {...AXIS} width={48} unit="%" domain={[0, 100]} />
+                            <Tooltip
+                                cursor={{ fill: 'rgba(148, 163, 184, 0.12)' }}
+                                formatter={(value, name, { payload }) => [`${value}% (${payload.won} of ${payload.enquiries})`, name]}
+                            />
+                            <Bar dataKey="rate" name="Won" fill={CHART_COLORS.main} {...COLUMN} />
+                        </BarChart>
+                    </ChartCard>
                 </div>
             )}
 
             {/* TAB: Retention & Churn */}
             {activeTab === 'retention' && (
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-8">
-                    <div className="bg-white p-8 rounded-[2.5rem] border border-slate-100 shadow-sm space-y-6">
-                        <h3 className="font-black text-slate-800 text-sm uppercase tracking-wider">Customer Churn Trend</h3>
-                        <div className="h-80">
-                            <ResponsiveContainer width="100%" height="100%">
-                                <LineChart data={retentionData}>
-                                    <CartesianGrid strokeDasharray="3 3" vertical={false} />
-                                    <XAxis dataKey="month" tick={{ fontSize: 10, fontWeight: 'bold' }} />
-                                    <YAxis tick={{ fontSize: 10, fontWeight: 'bold' }} unit="%" />
-                                    <Tooltip />
-                                    <Line type="monotone" dataKey="churn" name="Churn Rate" stroke="#ef4444" strokeWidth={3} activeDot={{ r: 8 }} />
-                                    <Line type="monotone" dataKey="rate" name="Retention Rate" stroke="#10b981" strokeWidth={3} />
-                                </LineChart>
-                            </ResponsiveContainer>
-                        </div>
-                    </div>
+                    <ChartCard
+                        title="Retention and Churn"
+                        note="Customers invoiced in one year: how many were invoiced again in the next 12 months"
+                        empty={retentionData.some((row) => row.rate !== null) ? '' : 'Retention needs customers with invoices that are more than 12 months old. There are none yet.'}
+                    >
+                        <LineChart data={retentionData} margin={{ top: 8, right: 12 }}>
+                            <CartesianGrid {...GRID} />
+                            <XAxis dataKey="month" {...AXIS} />
+                            <YAxis {...AXIS} width={48} unit="%" domain={[0, 100]} />
+                            <Tooltip formatter={formatPercent} />
+                            <Legend itemSorter={null} formatter={(value) => <span className="text-xs font-bold text-slate-600">{value}</span>} />
+                            <Line type="linear" dataKey="rate" name="Came back (retention)" stroke={CHART_COLORS.main} strokeWidth={2} dot={{ r: 4 }} />
+                            <Line type="linear" dataKey="churn" name="Did not come back (churn)" stroke={CHART_COLORS.second} strokeWidth={2} dot={{ r: 4 }} />
+                        </LineChart>
+                    </ChartCard>
 
-                    <div className="bg-white p-8 rounded-[2.5rem] border border-slate-100 shadow-sm space-y-6">
-                        <h3 className="font-black text-slate-800 text-sm uppercase tracking-wider">Dormant & Churned Accounts Aging</h3>
-                        <div className="space-y-4">
-                            <div className="p-4 bg-slate-50 rounded-2xl flex justify-between items-center">
-                                <div>
-                                    <div className="font-bold text-slate-900">Dormant Accounts (90 - 180 Days)</div>
-                                    <div className="text-slate-400 text-xs mt-0.5">Need immediate reactivation outreach</div>
-                                </div>
-                                <span className="text-lg font-black text-amber-600">32 Accounts</span>
-                            </div>
-                            <div className="p-4 bg-slate-50 rounded-2xl flex justify-between items-center">
-                                <div>
-                                    <div className="font-bold text-slate-900">Highly Inactive (180 - 365 Days)</div>
-                                    <div className="text-slate-400 text-xs mt-0.5">Likely lost or switched to competitors</div>
-                                </div>
-                                <span className="text-lg font-black text-rose-500">18 Accounts</span>
-                            </div>
+                    <div className={`${CARD} p-6 rounded-[2rem] space-y-4`}>
+                        <div>
+                            <h3 className="font-black text-slate-800 dark:text-slate-100 text-sm uppercase tracking-wider">Time Since the Last Invoice</h3>
+                            <p className="text-xs font-medium text-slate-500 mt-1">Customers who have bought at least once</p>
                         </div>
+                        {[
+                            ['Up to 90 days', stats.lastBought?.within90Days, 'good'],
+                            ['90 to 180 days', stats.lastBought?.days90To180, 'watch'],
+                            ['180 to 365 days', stats.lastBought?.days180To365, 'bad'],
+                            ['More than a year', stats.lastBought?.over365Days, 'bad']
+                        ].map(([label, value, tone]) => (
+                            <div key={label} className="p-4 bg-slate-50 dark:bg-slate-800/40 rounded-2xl flex justify-between items-center gap-3">
+                                <span className="font-bold text-slate-900 dark:text-slate-100 text-sm">{label}</span>
+                                <span className={`text-lg font-black ${value ? TONES[tone] : 'text-slate-500'}`}>{numberText(value)}</span>
+                            </div>
+                        ))}
                     </div>
                 </div>
             )}
@@ -979,46 +873,38 @@ const CustomerAnalytics = () => {
             {/* TAB: Satisfaction & CSAT */}
             {activeTab === 'satisfaction' && (
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-8">
-                    <div className="bg-white p-8 rounded-[2.5rem] border border-slate-100 shadow-sm space-y-6">
-                        <h3 className="font-black text-slate-800 text-sm uppercase tracking-wider">CSAT Trend By Month</h3>
-                        <div className="h-80">
-                            <ResponsiveContainer width="100%" height="100%">
-                                <AreaChart data={[
-                                    { month: 'Jan', csat: 82 },
-                                    { month: 'Feb', csat: 84 },
-                                    { month: 'Mar', csat: 85 },
-                                    { month: 'Apr', csat: 88 },
-                                    { month: 'May', csat: 89 },
-                                    { month: 'Jun', csat: 91 }
-                                ]}>
-                                    <CartesianGrid strokeDasharray="3 3" vertical={false} />
-                                    <XAxis dataKey="month" tick={{ fontSize: 10, fontWeight: 'bold' }} />
-                                    <YAxis tick={{ fontSize: 10, fontWeight: 'bold' }} unit="%" domain={[70, 100]} />
-                                    <Tooltip />
-                                    <Area type="monotone" dataKey="csat" name="CSAT Rate" stroke="#10b981" fill="#10b981" fillOpacity={0.1} strokeWidth={3} />
-                                </AreaChart>
-                            </ResponsiveContainer>
-                        </div>
-                    </div>
+                    <ChartCard
+                        title="CSAT by Month"
+                        note="Average of the ticket ratings (5 stars = 100%)"
+                        empty={satisfaction.months.some((row) => row.ratings) ? '' : 'No ticket was rated in the last 6 months.'}
+                    >
+                        <BarChart data={satisfaction.months}>
+                            <CartesianGrid {...GRID} />
+                            <XAxis dataKey="month" {...AXIS} />
+                            <YAxis {...AXIS} width={48} unit="%" domain={[0, 100]} />
+                            <Tooltip
+                                cursor={{ fill: 'rgba(148, 163, 184, 0.12)' }}
+                                formatter={(value, name, { payload }) => [`${value}% (${payload.ratings} rating${payload.ratings === 1 ? '' : 's'})`, name]}
+                            />
+                            <Bar dataKey="csat" name="CSAT" fill={CHART_COLORS.main} {...COLUMN} />
+                        </BarChart>
+                    </ChartCard>
 
-                    <div className="bg-white p-8 rounded-[2.5rem] border border-slate-100 shadow-sm space-y-6">
-                        <h3 className="font-black text-slate-800 text-sm uppercase tracking-wider">SLA Resolution Performance</h3>
-                        <div className="space-y-4">
-                            <div className="p-4 bg-slate-50 rounded-2xl flex justify-between items-center">
+                    <div className={`${CARD} p-6 rounded-[2rem] space-y-4`}>
+                        <h3 className="font-black text-slate-800 dark:text-slate-100 text-sm uppercase tracking-wider">How Tickets Are Resolved</h3>
+                        {[
+                            ['Resolved and closed tickets', 'All tickets of these customers', numberText(satisfaction.resolvedTickets)],
+                            ['Average resolution time', 'From the ticket to its resolution', satisfaction.averageResolutionHours === null || satisfaction.averageResolutionHours === undefined ? '-' : `${numberText(satisfaction.averageResolutionHours)} hours`],
+                            ['Resolved on first call', 'Marked so when the ticket was resolved', formatPercent(satisfaction.firstCallResolutionRate)]
+                        ].map(([label, note, value]) => (
+                            <div key={label} className="p-4 bg-slate-50 dark:bg-slate-800/40 rounded-2xl flex justify-between items-center gap-3">
                                 <div>
-                                    <div className="font-bold text-slate-900">Average Resolution Time</div>
-                                    <div className="text-slate-400 text-xs">For technical tier-1 panels support</div>
+                                    <div className="font-bold text-slate-900 dark:text-slate-100 text-sm">{label}</div>
+                                    <div className="text-slate-500 text-xs">{note}</div>
                                 </div>
-                                <span className="text-lg font-black text-slate-800">4.2 Hours</span>
+                                <span className="text-lg font-black text-slate-800 dark:text-slate-100 whitespace-nowrap">{value}</span>
                             </div>
-                            <div className="p-4 bg-slate-50 rounded-2xl flex justify-between items-center">
-                                <div>
-                                    <div className="font-bold text-slate-900">First Contact Resolution Rate (FCR)</div>
-                                    <div className="text-slate-400 text-xs">Resolved on initial site check</div>
-                                </div>
-                                <span className="text-lg font-black text-emerald-600">74.2%</span>
-                            </div>
-                        </div>
+                        ))}
                     </div>
                 </div>
             )}
@@ -1026,37 +912,43 @@ const CustomerAnalytics = () => {
             {/* TAB: Financial Analytics */}
             {activeTab === 'financial' && (
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-8">
-                    {/* CLV Distribution */}
-                    <div className="bg-white p-8 rounded-[2.5rem] border border-slate-100 shadow-sm space-y-6">
-                        <h3 className="font-black text-slate-800 text-sm uppercase tracking-wider">Customer Lifetime Value (CLV) Distribution</h3>
-                        <div className="h-80">
-                            <ResponsiveContainer width="100%" height="100%">
-                                <BarChart data={clvData}>
-                                    <CartesianGrid strokeDasharray="3 3" vertical={false} />
-                                    <XAxis dataKey="range" tick={{ fontSize: 10, fontWeight: 'bold' }} />
-                                    <YAxis tick={{ fontSize: 10, fontWeight: 'bold' }} />
-                                    <Tooltip />
-                                    <Bar dataKey="count" name="Customers count" fill="#0d9488" radius={[8, 8, 0, 0]} />
-                                </BarChart>
-                            </ResponsiveContainer>
-                        </div>
-                    </div>
+                    <ChartCard
+                        title="Customers by Total Invoiced"
+                        note="Customer lifetime value (CLV): all invoices of a customer, with GST"
+                        empty={stats.totalInvoices ? '' : 'No invoice yet.'}
+                    >
+                        <BarChart data={clvData}>
+                            <CartesianGrid {...GRID} />
+                            <XAxis dataKey="range" {...AXIS} fontSize={10} interval={0} />
+                            <YAxis {...AXIS} width={48} allowDecimals={false} />
+                            <Tooltip cursor={{ fill: 'rgba(148, 163, 184, 0.12)' }} />
+                            <Bar dataKey="count" name="Customers" fill={CHART_COLORS.main} {...COLUMN} />
+                        </BarChart>
+                    </ChartCard>
 
-                    {/* Outstanding Aging */}
-                    <div className="bg-white p-8 rounded-[2.5rem] border border-slate-100 shadow-sm space-y-6">
-                        <h3 className="font-black text-slate-800 text-sm uppercase tracking-wider">Receivables Aging Breakdown</h3>
-                        <div className="h-80">
-                            <ResponsiveContainer width="100%" height="100%">
-                                <BarChart data={outstandingData}>
-                                    <CartesianGrid strokeDasharray="3 3" vertical={false} />
-                                    <XAxis dataKey="range" tick={{ fontSize: 10, fontWeight: 'bold' }} />
-                                    <YAxis tick={{ fontSize: 10, fontWeight: 'bold' }} />
-                                    <Tooltip />
-                                    <Bar dataKey="amount" name="Outstanding Balance" fill="#ef4444" radius={[8, 8, 0, 0]} />
-                                </BarChart>
-                            </ResponsiveContainer>
-                        </div>
-                    </div>
+                    <ChartCard
+                        title="Top Customers"
+                        note="The 10 customers with the highest invoice total"
+                        height="h-80"
+                        empty={topCustomers.length ? '' : 'No invoice yet.'}
+                    >
+                        <BarChart data={topCustomers} layout="vertical" margin={{ right: 12 }}>
+                            <CartesianGrid {...GRID} vertical horizontal={false} />
+                            <XAxis type="number" {...AXIS} tickFormatter={formatMoneyShort} />
+                            <YAxis
+                                type="category"
+                                dataKey="name"
+                                {...AXIS}
+                                width={150}
+                                tickFormatter={(name) => (name.length > 20 ? `${name.slice(0, 19)}…` : name)}
+                            />
+                            <Tooltip
+                                cursor={{ fill: 'rgba(148, 163, 184, 0.12)' }}
+                                formatter={(value, name, { payload }) => [`${formatMoney(value)} (${payload.invoiceCount} invoice${payload.invoiceCount === 1 ? '' : 's'})`, name]}
+                            />
+                            <Bar dataKey="revenue" name="Invoiced" fill={CHART_COLORS.main} maxBarSize={20} radius={[0, 4, 4, 0]} />
+                        </BarChart>
+                    </ChartCard>
                 </div>
             )}
 
