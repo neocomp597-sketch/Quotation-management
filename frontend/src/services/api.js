@@ -913,6 +913,21 @@ export const myProfileService = {
   deleteDocument: (id) => api.delete(`/my-profile/documents/${id}`),
 };
 
+// Help: user manual PDFs of each module. Files are up to 15 MB, longer than the default 15 s on a slow line.
+const MANUAL_FILE_TIMEOUT = 5 * 60 * 1000;
+export const helpManualService = {
+  list: () => api.get("/help-manuals", { cache: false }),
+  upload: ({ module, title, file }) => {
+    const formData = new FormData();
+    formData.append("module", module);
+    formData.append("title", title);
+    formData.append("file", file);
+    return api.post("/help-manuals", formData, { timeout: MANUAL_FILE_TIMEOUT, headers: { "Content-Type": "multipart/form-data" } });
+  },
+  file: (id) => api.get(`/help-manuals/${id}/file`, { responseType: "blob", cache: false, timeout: MANUAL_FILE_TIMEOUT }),
+  remove: (id) => api.delete(`/help-manuals/${id}`),
+};
+
 export const payrollService = {
   // Employee Profiles
   getEmployees: (params) => api.get("/payroll/employees", { params }),

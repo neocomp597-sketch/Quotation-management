@@ -10,6 +10,7 @@ import {
     MdInventory,
     MdDescription,
     MdSettings,
+    MdHelpOutline,
     MdAccountTree,
     MdChevronLeft,
     MdChevronRight,
@@ -489,12 +490,13 @@ const Sidebar = ({ isOpen, toggleSidebar }) => {
         };
     }, [filteredMenuStructure, favourites]);
 
-    // The phone panel's sections: the top-level links, every group, then Updates and Settings.
+    // The phone panel's sections: the top-level links, every group, then Updates, Settings and Help.
     const mobileSections = useMemo(() => {
         const links = filteredMenuStructure.filter((item) => item.type === 'link');
         const account = [
             ...(isSuperAdmin ? [{ key: 'system_updates', name: 'Updates', icon: <MdNewReleases />, path: '/system-updates' }] : []),
             ...(hasAccess('settings_profile') ? [{ key: 'settings_profile', name: 'Settings', icon: <MdSettings />, path: '/settings' }] : []),
+            { key: 'help', name: 'Help', icon: <MdHelpOutline />, path: '/help' },
         ];
         return [
             ...(links.length ? [{ key: 'main', name: 'Main', icon: <MdDashboard />, items: links }] : []),
@@ -775,6 +777,22 @@ const Sidebar = ({ isOpen, toggleSidebar }) => {
                                 </span>
                             </NavLink>
                         )}
+
+                        <NavLink
+                            to="/help"
+                            onClick={handleNavClick}
+                            className={({ isActive }) =>
+                                `flex items-center gap-4 px-4 py-3 rounded-2xl transition-all duration-200 ${isActive
+                                    ? 'bg-slate-900 text-white shadow-xl shadow-slate-900/20'
+                                    : 'text-slate-500 hover:bg-slate-50 hover:text-primary-600 font-semibold'
+                                }`
+                            }
+                        >
+                            <MdHelpOutline size={22} className="shrink-0" />
+                            <span className={`font-bold transition-all duration-300 whitespace-nowrap ${!isOpen ? 'md:opacity-0 md:w-0' : 'opacity-100'}`}>
+                                Help
+                            </span>
+                        </NavLink>
                     </div>
                     </>
                 )}

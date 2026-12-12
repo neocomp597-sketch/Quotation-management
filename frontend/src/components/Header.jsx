@@ -1,5 +1,5 @@
 import React, { useState, useRef, useEffect, useMemo } from 'react';
-import { MdPerson, MdSearch, MdNotifications, MdLogout, MdMenu, MdSettings, MdCheck, MdInfoOutline, MdWbSunny, MdNightsStay, MdSync, MdExpandMore, MdExpandLess, MdStickyNote2 } from 'react-icons/md';
+import { MdPerson, MdSearch, MdNotifications, MdLogout, MdMenu, MdSettings, MdHelpOutline, MdCheck, MdInfoOutline, MdWbSunny, MdNightsStay, MdSync, MdExpandMore, MdExpandLess, MdStickyNote2 } from 'react-icons/md';
 import { useNavigate, Link } from 'react-router-dom';
 import { notificationService, systemUpdateService, enquiryService } from '../services/api';
 import { toast } from 'react-toastify';
@@ -53,6 +53,7 @@ const searchablePages = [
     { label: 'Serial No Transfer', path: '/serial-no-transfer', permissionKey: 'master_serial_transfer', keywords: ['serial no transfer', 'serial transfer', 'ownership history', 'transfer history'] },
     { label: 'MGR Asset Dashboard', path: '/mgr-asset-dashboard', permissionKey: 'mgr_asset_dashboard', keywords: ['mgr dashboard', 'asset count', 'mgr asset', 'product count'] },
     { label: 'Settings', path: '/settings', permissionKey: 'settings_profile', keywords: ['profile'] },
+    { label: 'Help', path: '/help', keywords: ['user manual', 'manual', 'guide', 'pdf'] },
     { label: 'Org Chart & My Team', path: '/settings?tab=org-chart', permissionKey: 'payroll_org_chart', keywords: ['org chart', 'my team', 'team', 'hierarchy', 'tree'] },
     { label: 'Authorization', path: '/admin/authorization', permissionKey: 'admin_authorization', keywords: ['permissions', 'roles'] },
     { label: 'User Activity', path: '/admin/user-activity', permissionKey: 'admin_user_activity', keywords: ['user created', 'user modified', 'created date', 'modified date'] },
@@ -966,6 +967,9 @@ const Header = ({ sidebarOpen, toggleSidebar }) => {
                                         </Link>
                                         <Link to="/settings" onClick={() => setIsProfileOpen(false)} className="flex items-center gap-3 px-3 py-2.5 text-sm font-bold text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800 hover:text-primary-600 dark:hover:text-primary-400 rounded-xl transition-all">
                                             <MdSettings size={18} /> Settings
+                                        </Link>
+                                        <Link to="/help" onClick={() => setIsProfileOpen(false)} className="flex items-center gap-3 px-3 py-2.5 text-sm font-bold text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800 hover:text-primary-600 dark:hover:text-primary-400 rounded-xl transition-all">
+                                            <MdHelpOutline size={18} /> Help
                                         </Link>
                                         <button onClick={handleLogout} className="w-full flex items-center gap-3 px-3 py-2.5 text-sm font-bold text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/40 rounded-xl transition-all">
                                             <MdLogout size={18} /> Sign Out

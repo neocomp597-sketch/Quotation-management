@@ -36,6 +36,7 @@ const CreateMeeting = lazy(() => import('./pages/CreateMeeting'));
 const Salespersons = lazy(() => import('./pages/Salespersons'));
 const Settings = lazy(() => import('./pages/Settings'));
 const MyProfile = lazy(() => import('./pages/MyProfile'));
+const Help = lazy(() => import('./pages/Help'));
 const Attributes = lazy(() => import('./pages/Attributes'));
 const Simulations = lazy(() => import('./pages/Simulations'));
 const PlanningScreen = lazy(() => import('./pages/PlanningScreen'));
@@ -319,6 +320,8 @@ function App() {
             <Route path="/system-updates" element={<PermissionRoute><Layout><SystemUpdates /></Layout></PermissionRoute>} />
             {/* My Profile: every signed-in user's own record, so no screen permission. */}
             <Route path="/my-profile" element={<PermissionRoute><Layout><MyProfile /></Layout></PermissionRoute>} />
+            {/* Help: every signed-in user; the server lists the manuals of their modules. */}
+            <Route path="/help" element={<PermissionRoute><Layout><Help /></Layout></PermissionRoute>} />
 
             {/* Developer Portal Routes */}
             <Route path="/developer" element={<DeveloperLayout />}>
