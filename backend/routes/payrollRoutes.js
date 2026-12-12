@@ -3,6 +3,7 @@ const router = express.Router();
 const payrollController = require('../controllers/payrollController');
 const { protect } = require('../middlewares/authMiddleware');
 const { requirePermission } = require('../middlewares/permissionMiddleware');
+const { inEmployeeBranch } = require('../middlewares/employeeBranch');
 const PayrollEmployeeSummary = require('../models/PayrollEmployeeSummary');
 
 // Middleware: Enforce admin role for general payroll management actions
@@ -53,12 +54,13 @@ router.post('/employees/batch-assign-branch-id', checkAdmin, payrollController.b
 router.post('/employees/vacant-position', checkAdmin, payrollController.createVacantPosition);
 router.put('/employees/:id/reporting', checkAdmin, payrollController.updateReportingManager);
 router.put('/employees/:id/kra', payrollController.updateEmployeeKra);
-router.put('/employees/:id/structure', checkAdmin, payrollController.updateEmployeeStructure);
+// inEmployeeBranch: the list shows several branches, so a row may be of another one than the header's.
+router.put('/employees/:id/structure', checkAdmin, inEmployeeBranch, payrollController.updateEmployeeStructure);
 // Branch Transfer on Edit Employee: same rule as editing an employee (admin, plus payroll_employees Modify).
-router.put('/employees/:id/branch', checkAdmin, payrollController.transferEmployeeBranch);
-router.get('/employees/:id', requirePermission('payroll_employees', 'view'), payrollController.getEmployee);
-router.put('/employees/:id', payrollController.updateEmployee);
-router.delete('/employees/:id', payrollController.deleteEmployee);
+router.put('/employees/:id/branch', checkAdmin, inEmployeeBranch, payrollController.transferEmployeeBranch);
+router.get('/employees/:id', requirePermission('payroll_employees', 'view'), inEmployeeBranch, payrollController.getEmployee);
+router.put('/employees/:id', inEmployeeBranch, payrollController.updateEmployee);
+router.delete('/employees/:id', inEmployeeBranch, payrollController.deleteEmployee);
 
 // ─── EMPLOYEE MY PAYSLIPS (Authenticated users) ────────────────────────────
 router.get('/my-payslips', payrollController.getMyPayslips);
