@@ -24,6 +24,7 @@ const uploadPdf = (req, res, next) => receivePdf(req, res, (error) => {
 router.get('/', helpManuals.list);
 // Checked before the file is read, so nobody else can make the server take in large files.
 router.post('/', helpManuals.requireManualAdmin, uploadPdf, helpManuals.upload);
+router.post('/restore-supplied', helpManuals.restoreSupplied);
 router.get('/:id/file', helpManuals.openFile);
 router.delete('/:id', helpManuals.remove);
 

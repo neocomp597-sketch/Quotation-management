@@ -926,6 +926,7 @@ export const helpManualService = {
   },
   file: (id) => api.get(`/help-manuals/${id}/file`, { responseType: "blob", cache: false, timeout: MANUAL_FILE_TIMEOUT }),
   remove: (id) => api.delete(`/help-manuals/${id}`),
+  restoreSupplied: () => api.post("/help-manuals/restore-supplied"),
 };
 
 export const payrollService = {

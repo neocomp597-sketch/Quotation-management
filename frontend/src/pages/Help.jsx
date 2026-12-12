@@ -6,7 +6,8 @@ import { formatDate } from '../utils/helpers';
 
 /**
  * Help (below Settings; client, 2026-12-12): the user manual PDFs, listed by module. Everyone sees
- * the manuals of the modules they can open; administrators also upload and delete them.
+ * the manuals of the modules they can open; administrators also upload and delete them. The manuals
+ * that come with ARCRM can be brought back after they were deleted.
  */
 
 const card = 'bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 rounded-2xl p-5 shadow-sm';
@@ -152,6 +153,19 @@ const Help = () => {
         }
     };
 
+    const restore = async () => {
+        setBusyId('restore');
+        try {
+            const res = await helpManualService.restoreSupplied();
+            toast.success(res.data.message);
+            await load();
+        } catch (error) {
+            toast.error(await errorOf(error, 'Could not bring the manuals back'));
+        } finally {
+            setBusyId(null);
+        }
+    };
+
     const filled = sections.filter((section) => section.manuals.length);
     const missing = sections.filter((section) => !section.manuals.length);
 
@@ -198,6 +212,11 @@ const Help = () => {
                     {!filled.length && <div className={`${card} text-sm text-slate-500 text-center`}>No user manuals have been uploaded yet.</div>}
                     {data.canManage && filled.length > 0 && missing.length > 0 && (
                         <p className="text-xs font-semibold text-slate-500">No manual yet: {missing.map((section) => section.label).join(', ')}</p>
+                    )}
+                    {data.hiddenSupplied > 0 && (
+                        <button type="button" disabled={busyId === 'restore'} onClick={restore} className={`${rowBtn} border-slate-300 text-slate-600 hover:bg-slate-50`}>
+                            Bring back the deleted ARCRM manuals ({data.hiddenSupplied})
+                        </button>
                     )}
                 </>
             )}

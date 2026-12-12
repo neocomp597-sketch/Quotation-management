@@ -1,11 +1,15 @@
+const fs = require('fs');
+const path = require('path');
 const mongoose = require('mongoose');
 const HelpManual = require('../models/HelpManual');
+const HiddenHelpManual = require('../models/HiddenHelpManual');
 const { MENU_GROUPS, hasPermission } = require('../config/authorization');
 const { getEffectivePermissions } = require('../middlewares/permissionMiddleware');
 
 /**
  * Help > user manuals (client, 2026-12-12). Every signed-in user sees the manuals of the modules
  * they can open, plus the general ones; administrators see all of them, upload and delete.
+ * One manual of each module comes with ARCRM; the uploaded ones are listed after it.
  */
 
 // A Mongo record holds 16 MB at most, the file included.
@@ -31,6 +35,18 @@ const MODULES = [
     { key: 'admin', label: 'Admin', groups: ['admin'] },
 ];
 
+// The manuals that come with ARCRM: assets/help-manuals/<module key>.pdf, the same for every company.
+// Change the date when the files are replaced.
+const SUPPLIED_FOLDER = path.join(__dirname, '../assets/help-manuals');
+const SUPPLIED_ON = new Date('2026-12-12T06:30:00Z');
+const SUPPLIED_PREFIX = 'supplied-';
+const SUPPLIED_MANUALS = MODULES.flatMap(({ key, label }) => {
+    const file = path.join(SUPPLIED_FOLDER, `${key}.pdf`);
+    if (!fs.existsSync(file)) return [];
+    const title = `${label.replace(/ \(.*\)$/, '')} - User Manual`;
+    return [{ _id: `${SUPPLIED_PREFIX}${key}`, module: key, title, fileName: `ARCRM ${title}.pdf`, size: fs.statSync(file).size, createdAt: SUPPLIED_ON, supplied: true }];
+});
+
 const httpError = (status, message) => Object.assign(new Error(message), { status });
 const send = (res, error, fallback) => {
     if (error.status) return res.status(error.status).json({ message: error.message });
@@ -50,6 +66,12 @@ const visibleModules = async (req) => {
     return MODULES.filter((module) => !module.groups || module.groups.some((group) => open.has(group)));
 };
 
+/** The modules whose supplied manual this company deleted. */
+const hiddenModules = async (req) => {
+    const hidden = await HiddenHelpManual.find({ companyId: req.user.companyId }).select('module').lean();
+    return new Set(hidden.map((item) => item.module));
+};
+
 const requireAdmin = (req) => {
     if (!isAdmin(req.user)) throw httpError(403, 'Only an administrator can upload or delete manuals.');
 };
@@ -57,11 +79,24 @@ const requireAdmin = (req) => {
 exports.list = async (req, res) => {
     try {
         const modules = await visibleModules(req);
-        const manuals = await HelpManual.find({ companyId: req.user.companyId, module: { $in: modules.map((module) => module.key) } })
-            .select('module title fileName size createdAt uploadedByName')
-            .sort({ title: 1 })
-            .lean();
-        res.json({ modules: modules.map(({ key, label }) => ({ key, label })), manuals, maxBytes: MAX_MANUAL_BYTES, canManage: isAdmin(req.user) });
+        const keys = modules.map((module) => module.key);
+        const [uploaded, hidden] = await Promise.all([
+            HelpManual.find({ companyId: req.user.companyId, module: { $in: keys } })
+                .select('module title fileName size createdAt uploadedByName')
+                .sort({ title: 1 })
+                .lean(),
+            hiddenModules(req),
+        ]);
+        const supplied = SUPPLIED_MANUALS.filter((manual) => keys.includes(manual.module));
+        const shown = supplied.filter((manual) => !hidden.has(manual.module));
+        const canManage = isAdmin(req.user);
+        res.json({
+            modules: modules.map(({ key, label }) => ({ key, label })),
+            manuals: [...shown, ...uploaded],
+            maxBytes: MAX_MANUAL_BYTES,
+            canManage,
+            hiddenSupplied: canManage ? supplied.length - shown.length : 0,
+        });
     } catch (error) {
         send(res, error, 'Could not load the manuals');
     }
@@ -98,8 +133,14 @@ exports.upload = async (req, res) => {
 };
 
 const findManual = async (req, withData = false) => {
-    if (!mongoose.Types.ObjectId.isValid(req.params.id)) throw httpError(404, 'Manual not found.');
     const modules = await visibleModules(req);
+    const supplied = SUPPLIED_MANUALS.find((manual) => manual._id === req.params.id);
+    if (supplied) {
+        const open = modules.some((module) => module.key === supplied.module) && !(await hiddenModules(req)).has(supplied.module);
+        if (!open) throw httpError(404, 'Manual not found.');
+        return withData ? { ...supplied, data: await fs.promises.readFile(path.join(SUPPLIED_FOLDER, `${supplied.module}.pdf`)) } : supplied;
+    }
+    if (!mongoose.Types.ObjectId.isValid(req.params.id)) throw httpError(404, 'Manual not found.');
     const query = HelpManual.findOne({ _id: req.params.id, companyId: req.user.companyId, module: { $in: modules.map((module) => module.key) } });
     const manual = await (withData ? query.select('+data') : query).lean();
     if (!manual) throw httpError(404, 'Manual not found.');
@@ -113,7 +154,8 @@ exports.openFile = async (req, res) => {
         res.setHeader('Content-Disposition', `inline; filename*=UTF-8''${encodeURIComponent(manual.fileName)}`);
         res.setHeader('X-Content-Type-Options', 'nosniff');
         res.setHeader('Cache-Control', 'private, no-store');
-        res.send(Buffer.from(manual.data.buffer || manual.data));
+        // A lean read gives the uploaded file as a BSON Binary, the supplied one is a Buffer already
+        res.send(Buffer.isBuffer(manual.data) ? manual.data : Buffer.from(manual.data.buffer));
     } catch (error) {
         send(res, error, 'Could not open the manual');
     }
@@ -123,10 +165,29 @@ exports.remove = async (req, res) => {
     try {
         requireAdmin(req);
         const manual = await findManual(req);
-        await HelpManual.deleteOne({ _id: manual._id, companyId: req.user.companyId });
+        if (manual.supplied) {
+            await HiddenHelpManual.updateOne(
+                { companyId: req.user.companyId, module: manual.module },
+                { $set: { hiddenByName: req.user.name || req.user.email || '' } },
+                { upsert: true }
+            );
+        } else {
+            await HelpManual.deleteOne({ _id: manual._id, companyId: req.user.companyId });
+        }
         res.json({ message: `${manual.title} was deleted.` });
     } catch (error) {
         send(res, error, 'Could not delete the manual');
+    }
+};
+
+/** POST /restore-supplied: the deleted manuals of ARCRM are shown again. */
+exports.restoreSupplied = async (req, res) => {
+    try {
+        requireAdmin(req);
+        await HiddenHelpManual.deleteMany({ companyId: req.user.companyId });
+        res.json({ message: 'The ARCRM manuals are shown again.' });
+    } catch (error) {
+        send(res, error, 'Could not bring the manuals back');
     }
 };
 
@@ -140,3 +201,4 @@ exports.requireManualAdmin = (req, res, next) => {
 };
 exports.MAX_MANUAL_BYTES = MAX_MANUAL_BYTES;
 exports.MODULES = MODULES;
+exports.SUPPLIED_MANUALS = SUPPLIED_MANUALS;
