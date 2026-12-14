@@ -41,6 +41,15 @@ const SystemUpdateSchema = new mongoose.Schema({
     isActive: {
         type: Boolean,
         default: true
+    },
+    // "git": written by services/changeLogSync.js from the commits up to `commit`.
+    source: {
+        type: String,
+        enum: ['manual', 'git'],
+        default: 'manual'
+    },
+    commit: {
+        type: String
     }
 }, {
     timestamps: true
