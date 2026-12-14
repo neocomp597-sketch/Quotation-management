@@ -64,10 +64,6 @@ const CSMDashboard = () => {
 
     useEffect(() => {
         loadStats();
-        window.addEventListener('onCsmDataSeeded', loadStats);
-        return () => {
-            window.removeEventListener('onCsmDataSeeded', loadStats);
-        };
     }, [loadStats]);
 
     // One row per branch, adding up to the numbers on the screen, with the filters they were taken under.

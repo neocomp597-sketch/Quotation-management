@@ -58,14 +58,6 @@ const KnowledgeBase = () => {
         fetchArticles();
     }, [selectedCategory, search]);
 
-    useEffect(() => {
-        const handleSeeded = () => fetchArticles(false);
-        window.addEventListener('onCsmKbSeeded', handleSeeded);
-        return () => {
-            window.removeEventListener('onCsmKbSeeded', handleSeeded);
-        };
-    }, []);
-
     const handleSelectArticle = async (article) => {
         try {
             // Fetch by ID to increment views and get detailed info
