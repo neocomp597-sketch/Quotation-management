@@ -9,6 +9,7 @@ const ComplaintType = require('../models/ComplaintType');
 const DiscomArea = require('../models/DiscomArea');
 const { broadcastCrmUpdate } = require('../config/socket');
 const { mgrAccessCondition, mgr1FilterCondition } = require('../utils/mgrAccess');
+const { reportingTeamOf } = require('../utils/reportingTeam');
 const { tenantStorage } = require('../middlewares/tenantContext');
 const Branch = require('../models/Branch');
 
@@ -466,92 +467,15 @@ const loadHierarchyUserAndStaffIds = async (user) => {
     // team), so employees are read from every branch; the tickets stay limited to the branch
     // selected in the header by the register's own query.
     const [allUsers, allEmployees] = await Promise.all([
-        User.find({ companyId }).select('_id email reportsTo').lean(),
-        EmployeeProfile.find({ companyId }).setOptions({ bypassBranch: true }).select('_id email reportingTo secondaryReportingTo userId').lean()
+        User.find({ companyId }).select('_id email reportsTo employeeProfileId').lean(),
+        EmployeeProfile.find({ companyId }).setOptions({ bypassBranch: true }).select('_id email reportingTo secondaryReportingTo').lean()
     ]);
-
-    const userIdByEmail = new Map();
-    allUsers.forEach(u => {
-        if (u.email) userIdByEmail.set(u.email.toLowerCase().trim(), u._id.toString());
+    const { userIds: teamUserIds, employeeIds: teamEmployeeIds, emails: teamEmails } = reportingTeamOf({
+        userId: currentUserIdStr, email: currentUserEmail, users: allUsers, employees: allEmployees
     });
-
-    const empIdByEmail = new Map();
-    const empIdByUserId = new Map();
-    allEmployees.forEach(e => {
-        const eIdStr = e._id.toString();
-        if (e.email) empIdByEmail.set(e.email.toLowerCase().trim(), eIdStr);
-        if (e.userId) empIdByUserId.set(e.userId.toString(), eIdStr);
-    });
-
-    let currentEmpIdStr = empIdByUserId.get(currentUserIdStr);
-    if (!currentEmpIdStr && currentUserEmail) {
-        currentEmpIdStr = empIdByEmail.get(currentUserEmail);
-    }
-
-    const teamUserIdsSet = new Set();
-    const teamEmailsSet = new Set();
-
-    const userQueue = [currentUserIdStr];
-    const empQueue = currentEmpIdStr ? [currentEmpIdStr] : [];
-
-    const visitedUsers = new Set([currentUserIdStr]);
-    const visitedEmps = currentEmpIdStr ? new Set([currentEmpIdStr]) : new Set();
-
-    while (userQueue.length > 0) {
-        const parentUserId = userQueue.shift();
-        allUsers.forEach(u => {
-            const uIdStr = u._id.toString();
-            const parentId = u.reportsTo ? u.reportsTo.toString() : null;
-            if (parentId === parentUserId && !visitedUsers.has(uIdStr)) {
-                visitedUsers.add(uIdStr);
-                teamUserIdsSet.add(uIdStr);
-                if (u.email) teamEmailsSet.add(u.email.toLowerCase().trim());
-                userQueue.push(uIdStr);
-
-                const linkedEmpId = empIdByUserId.get(uIdStr) || (u.email ? empIdByEmail.get(u.email.toLowerCase().trim()) : null);
-                if (linkedEmpId && !visitedEmps.has(linkedEmpId)) {
-                    visitedEmps.add(linkedEmpId);
-                    empQueue.push(linkedEmpId);
-                }
-            }
-        });
-    }
-
-    while (empQueue.length > 0) {
-        const parentEmpId = empQueue.shift();
-        allEmployees.forEach(e => {
-            const eIdStr = e._id.toString();
-            // Reporting To (Main) or (Sub): both supervisors have the employee in their team.
-            const parentIds = [e.reportingTo, e.secondaryReportingTo]
-                .filter(Boolean)
-                .map(p => (p._id || p).toString());
-            if (parentIds.includes(parentEmpId) && !visitedEmps.has(eIdStr)) {
-                visitedEmps.add(eIdStr);
-                if (e.email) teamEmailsSet.add(e.email.toLowerCase().trim());
-                if (e.userId) teamUserIdsSet.add(e.userId.toString());
-
-                if (e.email && userIdByEmail.has(e.email.toLowerCase().trim())) {
-                    const matchedUserId = userIdByEmail.get(e.email.toLowerCase().trim());
-                    teamUserIdsSet.add(matchedUserId);
-                    if (!visitedUsers.has(matchedUserId)) {
-                        visitedUsers.add(matchedUserId);
-                        userQueue.push(matchedUserId);
-                    }
-                }
-
-                empQueue.push(eIdStr);
-            }
-        });
-    }
-
-    teamUserIdsSet.delete(currentUserIdStr);
-    if (currentUserEmail) teamEmailsSet.delete(currentUserEmail);
 
     const selfUserIds = [currentUserIdStr];
     const selfEmails = currentUserEmail ? [currentUserEmail] : [];
-
-    const teamUserIds = Array.from(teamUserIdsSet);
-    const teamEmails = Array.from(teamEmailsSet);
 
     const Engineer = require('../models/Engineer');
     const Salesperson = require('../models/Salesperson');
@@ -559,7 +483,9 @@ const loadHierarchyUserAndStaffIds = async (user) => {
     const [selfEngineers, selfSalespeople, teamEngineers, teamSalespeople] = await Promise.all([
         selfEmails.length ? Engineer.find({ companyId, email: { $in: selfEmails } }).select('_id').lean() : [],
         selfEmails.length ? Salesperson.find({ companyId, email: { $in: selfEmails } }).select('_id').lean() : [],
-        teamEmails.length ? Engineer.find({ companyId, email: { $in: teamEmails } }).select('_id').lean() : [],
+        teamEmails.length || teamEmployeeIds.length
+            ? Engineer.find({ companyId, $or: [{ email: { $in: teamEmails } }, { employeeId: { $in: teamEmployeeIds } }] }).select('_id').lean()
+            : [],
         teamEmails.length ? Salesperson.find({ companyId, email: { $in: teamEmails } }).select('_id').lean() : []
     ]);
 
@@ -575,16 +501,18 @@ const loadHierarchyUserAndStaffIds = async (user) => {
 
 /** A user's own tickets: raised by them, or assigned to their engineer or salesperson record. */
 const personTicketConditions = async (companyId, userId) => {
-    const person = await User.findOne({ _id: userId, companyId }).select('email').lean();
+    const person = await User.findOne({ _id: userId, companyId }).select('email employeeProfileId').lean();
     const email = String(person?.email || '').toLowerCase().trim();
     const Engineer = require('../models/Engineer');
     const Salesperson = require('../models/Salesperson');
-    const [engineers, salespeople] = email
-        ? await Promise.all([
-            Engineer.find({ companyId, email }).select('_id').lean(),
-            Salesperson.find({ companyId, email }).select('_id').lean()
-        ])
-        : [[], []];
+    const engineerOf = [
+        ...(email ? [{ email }] : []),
+        ...(person?.employeeProfileId ? [{ employeeId: person.employeeProfileId }] : [])
+    ];
+    const [engineers, salespeople] = await Promise.all([
+        engineerOf.length ? Engineer.find({ companyId, $or: engineerOf }).select('_id').lean() : [],
+        email ? Salesperson.find({ companyId, email }).select('_id').lean() : []
+    ]);
     const conditions = [{ createdBy: new mongoose.Types.ObjectId(userId) }];
     if (engineers.length) {
         const ids = engineers.map(e => e._id);
@@ -675,21 +603,15 @@ exports.getVisibleTicketsFilter = async (user) => (
 
 /**
  * MGR access (Authorization > MGR Access) on the Customer Service dashboards, register, ticket
- * details and visits: a user limited to some MGR values sees the tickets of those products, plus
- * the tickets they raised or are assigned to themselves whatever the product (their own work never
- * disappears). null when the user is not limited.
+ * details and visits: a user limited to some MGR values sees the tickets of those products, plus,
+ * whatever the product, the tickets raised by or assigned to them or anyone reporting to them (their
+ * own work never disappears, and a reporting manager sees all tickets of their team: client,
+ * 2026-12-14). null when the user is not limited.
  */
 exports.getTicketMgrCondition = async (req) => {
     const access = await mgrAccessCondition(req);
     if (!access) return null;
-    const { selfUserIds, selfEngineerIds, selfSalespersonIds } = await getHierarchyUserAndStaffIds(req.user);
-    const visibilityOr = [access, { createdBy: { $in: selfUserIds.map(id => new mongoose.Types.ObjectId(id)) } }];
-    if (selfEngineerIds.length > 0) {
-        visibilityOr.push({ assignedEngineerId: { $in: selfEngineerIds } });
-        visibilityOr.push({ assignedEngineerIds: { $in: selfEngineerIds } });
-    }
-    if (selfSalespersonIds.length > 0) visibilityOr.push({ assignedSalespersonId: { $in: selfSalespersonIds } });
-    return { $or: visibilityOr };
+    return { $or: [access, ...hierarchyTicketCondition(await getHierarchyUserAndStaffIds(req.user)).$or] };
 };
 
 // What the Tickets Register shows of each ticket.

@@ -30,7 +30,8 @@ const { isSuperAdminRole } = require('../middlewares/authMiddleware');
  * every Serial No Transfer tab: Serial No List, details, transfer / assign / past entry, Transfer
  * History, Customer Activity Log and its export, and Branch Transfer (controllers/serialTransferController.js);
  * and to the service tickets on the Customer Service dashboards, register, ticket details and visits, where a
- * user also keeps the tickets they raised or are assigned to (getTicketMgrCondition in controllers/ticketController.js).
+ * user also keeps the tickets raised by or assigned to them or anyone reporting to them (getTicketMgrCondition in
+ * controllers/ticketController.js).
  */
 
 const MGR_FIELDS = { MGR1: 'mgr1', MGR2: 'mgr2', MGR3: 'mgr3', MGR4: 'mgr4', MGR5: 'mgr5' };
