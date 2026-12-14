@@ -103,7 +103,7 @@ const UserMgrAccess = ({ user, options, params, disabled, onSaved }) => {
     const hint = isAdminUser
         ? 'Admins see every MGR value; MGR access does not apply to them.'
         : selected.length
-            ? `Sees and changes only the serial numbers whose product has ${summary}, in Invoice Bulk Upload and Serial No Transfer (lists, search, filters, exports, history, details, transfers), and the service tickets of those products plus their own in Customer Service. Within one MGR any ticked value counts; ticks on two MGRs must both match, but an MGR left blank on the product does not hide it. Products with no MGR at all are shown to everyone.`
+            ? `Sees and changes only the serial numbers whose product has ${summary}, in Invoice Bulk Upload and Serial No Transfer (lists, search, filters, exports, history, details, transfers), and the service tickets of those products in Customer Service, plus their own tickets and those of the people reporting to them. Within one MGR any ticked value counts; ticks on two MGRs must both match, but an MGR left blank on the product does not hide it. Products with no MGR at all are shown to everyone.`
             : 'Nothing ticked: sees every MGR value. Tick values to limit what this user sees.';
 
     return (

@@ -8,9 +8,9 @@ const mgrLabel = (mgr) => (mgr.description && mgr.description !== mgr.code ? `${
 /**
  * The user's MGR access (Authorization > MGR Access), shown above a list when it limits what they
  * see: `mgrAccess` is { mgr1: [{ code, description }] } as the server sends it, or null. `noun` names
- * what is limited, e.g. "serial numbers".
+ * what is limited, e.g. "serial numbers"; `note` says what is shown besides.
  */
-const MgrAccessNotice = ({ mgrAccess, noun }) => {
+const MgrAccessNotice = ({ mgrAccess, noun, note }) => {
     const [isExpanded, setIsExpanded] = useState(true);
     if (!mgrAccess) return null;
     const lines = MGR_LEVELS
@@ -47,6 +47,7 @@ const MgrAccessNotice = ({ mgrAccess, noun }) => {
                             ? lines.join(' · ')
                             : 'The MGR values you were given have been removed from the Product MGR Master. Ask an administrator to set your MGR access again.'}
                     </p>
+                    {lines.length > 0 && note && <p className="mt-1 text-[11px] font-semibold text-primary-700 leading-relaxed">{note}</p>}
                 </div>
             )}
         </div>

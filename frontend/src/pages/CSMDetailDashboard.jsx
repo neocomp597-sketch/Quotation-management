@@ -134,7 +134,7 @@ const CSMDetailDashboard = () => {
 
             <CSMDashboardFilter filters={filters} />
 
-            <MgrAccessNotice mgrAccess={stats?.mgrAccess} noun="tickets" />
+            <MgrAccessNotice mgrAccess={stats?.mgrAccess} noun="tickets" note="Your own tickets and those of the people reporting to you are always shown." />
 
             {loading && !stats ? (
                 <div className="flex flex-col items-center justify-center py-32 space-y-4">

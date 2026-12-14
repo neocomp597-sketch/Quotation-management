@@ -28,7 +28,8 @@ const db = install((query) => {
     if (name === 'User' && query.op === 'findOne') return { _id: saketId, email: 'saket@x.test' };
     if (name === 'EmployeeProfile' && query.op === 'find') return [];
     if (name === 'Engineer' && query.op === 'find') {
-        return query.getFilter().email === 'saket@x.test' || query.getFilter().email?.$in?.includes('saket@x.test') ? [{ _id: saketEngineerId }] : [];
+        const emails = [query.getFilter(), ...(query.getFilter().$or || [])].flatMap((c) => c.email?.$in || c.email || []);
+        return emails.includes('saket@x.test') ? [{ _id: saketEngineerId }] : [];
     }
     if (name === 'Salesperson' && query.op === 'find') return [];
     if (name === 'Ticket' && query.op === 'find') { ticketFindBypassedBranch.push(isBranchBypassed()); return []; }
