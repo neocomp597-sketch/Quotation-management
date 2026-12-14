@@ -296,9 +296,8 @@ export const customerAnalyticsService = {
   getTopCustomers: (params) => api.get("/customers/analytics/top-customers", { params }),
   getChurn: (params) => api.get("/customers/analytics/churn", { params }),
   getCLV: (params) => api.get("/customers/analytics/clv", { params }),
-  getRepeatBusiness: (params) => api.get("/customers/analytics/repeat-business", { params }),
-  getOutstanding: (params) => api.get("/customers/analytics/outstanding", { params }),
-  getHealth: (params) => api.get("/customers/analytics/health", { params }),
+  getGrowth: (params) => api.get("/customers/analytics/growth", { params }),
+  getSatisfaction: (params) => api.get("/customers/analytics/satisfaction", { params }),
   getExport: (params) => api.get("/customers/analytics/export", { params }),
   getTable: (params) => api.get("/customers/analytics/table", { params }),
   get360Data: (id) => api.get(`/customers/${id}/360`),
@@ -1058,6 +1057,11 @@ export const salesService = {
   getPipelineVelocity: () => api.get("/sales/analytics/velocity"),
   getSourceAnalytics: () => api.get("/sales/analytics/source"),
   getAllActivities: (params = {}) => api.get("/sales/analytics/activities", { params }),
+};
+
+export const pricingAnalyticsService = {
+  getRevenueAnalytics: () => api.get("/sales/revenue-analytics"),
+  getPricingInsights: (params) => api.get("/sales/pricing-insights", { params }),
 };
 
 export const csmService = {

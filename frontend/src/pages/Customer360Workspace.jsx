@@ -27,16 +27,11 @@ import {
     MdInventory
 } from 'react-icons/md';
 import { toast } from 'react-toastify';
-import {
-    ResponsiveContainer,
-    AreaChart,
-    Area,
-    XAxis,
-    YAxis,
-    CartesianGrid,
-    Tooltip
-} from 'recharts';
+import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip } from 'recharts';
+import ChartCard from '../components/ChartCard';
 import { customerAnalyticsService } from '../services/api';
+import { AXIS, CHART_COLORS, COLUMN, GRID } from '../utils/chartStyle';
+import { formatMoney, formatMoneyShort } from '../utils/formatters';
 import { resolveImageUrl, formatDate, formatDateTime, contactPersonOf } from '../utils/helpers';
 
 // Fallback icon for contact list
@@ -54,7 +49,7 @@ const TABS = [
     { id: 'quotations', label: 'Quotations', icon: <MdRequestQuote size={18} /> },
     { id: 'contracts', label: 'Contracts', icon: <MdAssignment size={18} /> },
     { id: 'orders', label: 'Orders', icon: <MdShoppingCart size={18} /> },
-    { id: 'invoices', label: 'Invoices & Payments', icon: <MdReceipt size={18} /> },
+    { id: 'invoices', label: 'Invoices', icon: <MdReceipt size={18} /> },
     { id: 'products', label: 'Product Details', icon: <MdInventory size={18} /> },
     { id: 'support', label: 'Support Tickets', icon: <MdBuildCircle size={18} /> },
     { id: 'timeline', label: 'Interaction Timeline', icon: <MdTimeline size={18} /> },
@@ -111,7 +106,7 @@ const Customer360Workspace = () => {
         );
     }
 
-    const { customer, contacts, quotations, contracts, orders, invoices, payments, tickets, meetings, activities, timeline, healthScore, stats, assets = [] } = data;
+    const { customer, contacts, quotations, contracts, orders, invoices, tickets, deals = [], timeline, healthScore, stats, revenueByMonth = [], assets = [] } = data;
 
     return (
         <div className="space-y-8 font-outfit pb-12">
@@ -168,14 +163,16 @@ const Customer360Workspace = () => {
                             <span className={`h-3 w-3 rounded-full animate-pulse ${
                                 healthScore.color === 'green' ? 'bg-emerald-500' :
                                 healthScore.color === 'blue' ? 'bg-primary-500' :
-                                healthScore.color === 'yellow' ? 'bg-amber-400' : 'bg-rose-500'
+                                healthScore.color === 'yellow' ? 'bg-amber-400' :
+                                healthScore.color === 'red' ? 'bg-rose-500' : 'bg-slate-300'
                             }`}></span>
-                            <span className="text-xl font-black text-slate-900">{healthScore.score}/100</span>
+                            <span className="text-xl font-black text-slate-900">{healthScore.score === null ? '-' : `${healthScore.score}/100`}</span>
                         </div>
                         <span className={`text-[9px] font-black uppercase px-2 py-0.5 rounded ${
                             healthScore.color === 'green' ? 'bg-emerald-50 text-emerald-700' :
                             healthScore.color === 'blue' ? 'bg-primary-50 text-primary-700' :
-                            healthScore.color === 'yellow' ? 'bg-amber-50 text-amber-700' : 'bg-rose-50 text-rose-700'
+                            healthScore.color === 'yellow' ? 'bg-amber-50 text-amber-700' :
+                            healthScore.color === 'red' ? 'bg-rose-50 text-rose-700' : 'bg-slate-100 text-slate-600'
                         }`}>{healthScore.status}</span>
                     </div>
 
@@ -183,8 +180,8 @@ const Customer360Workspace = () => {
 
                     <div>
                         <span className="text-[10px] font-black uppercase text-slate-400 tracking-wider">Lifetime Value</span>
-                        <div className="text-xl font-black text-primary-600 mt-1">₹{(stats.clv || 0).toLocaleString()}</div>
-                        <span className="text-[9px] font-bold text-slate-400">Outstanding: <span className="text-rose-600">₹{(customer.outstanding || 0).toLocaleString()}</span></span>
+                        <div className="text-xl font-black text-primary-600 mt-1">{formatMoney(stats.clv || 0)}</div>
+                        <span className="text-[9px] font-bold text-slate-400">Outstanding: <span className="text-rose-600">{formatMoney(customer.outstanding || 0)}</span></span>
                     </div>
                 </div>
             </div>
@@ -229,7 +226,7 @@ const Customer360Workspace = () => {
                                 <h3 className="font-black text-slate-800 text-xs uppercase tracking-wider">Engagement Summary</h3>
                                 <div className="space-y-3 text-xs font-bold">
                                     <div className="flex justify-between"><span className="text-slate-400">Invoice Count</span><span className="text-slate-800">{stats.invoiceCount} invoices</span></div>
-                                    <div className="flex justify-between"><span className="text-slate-400">Avg Invoice Amount</span><span className="text-slate-800">₹{Math.round(stats.avgInvoiceValue).toLocaleString()}</span></div>
+                                    <div className="flex justify-between"><span className="text-slate-400">Avg Invoice Amount</span><span className="text-slate-800">{formatMoney(stats.avgInvoiceValue)}</span></div>
                                     <div className="flex justify-between"><span className="text-slate-400">Resolved Tickets</span><span className="text-slate-800">{tickets.filter(t => t.status === 'Resolved' || t.status === 'Closed').length} resolved</span></div>
                                     <div className="flex justify-between"><span className="text-slate-400">Open Tickets</span><span className="text-slate-800 text-rose-500">{tickets.filter(t => t.status !== 'Resolved' && t.status !== 'Closed').length} open</span></div>
                                     <div className="flex justify-between"><span className="text-slate-400">SLA Breach Incidents</span><span className="text-slate-800 text-rose-500">{tickets.filter(t => t.isSlaBreached?.resolution || t.isSlaBreached?.response).length} breaches</span></div>
@@ -239,11 +236,15 @@ const Customer360Workspace = () => {
                             <div className="bg-slate-50 p-6 rounded-2xl border border-slate-100 space-y-4">
                                 <h3 className="font-black text-slate-800 text-xs uppercase tracking-wider">Health Score Diagnostics</h3>
                                 <div className="space-y-2.5 text-xs font-bold">
-                                    <div className="flex justify-between items-center"><span className="text-slate-400">Purchase Frequency (25%)</span><span className="text-emerald-600">Excellent</span></div>
-                                    <div className="flex justify-between items-center"><span className="text-slate-400">Payment Timeliness (20%)</span><span className={customer.outstanding > 50000 ? 'text-amber-500' : 'text-emerald-600'}>{customer.outstanding > 50000 ? 'Needs Attention' : 'Compliant'}</span></div>
-                                    <div className="flex justify-between items-center"><span className="text-slate-400">Outstanding Balance (15%)</span><span className={customer.outstanding > 100000 ? 'text-rose-500' : 'text-emerald-600'}>₹{(customer.outstanding || 0).toLocaleString()}</span></div>
-                                    <div className="flex justify-between items-center"><span className="text-slate-400">Support Tickets (15%)</span><span className="text-emerald-600">Stable</span></div>
-                                    <div className="flex justify-between items-center"><span className="text-slate-400">Average CSAT Rating (10%)</span><span className="text-emerald-600">{stats.avgCsat ? `${stats.avgCsat.toFixed(1)} ★` : 'N/A'}</span></div>
+                                    {healthScore.parts.map(part => (
+                                        <div key={part.key} className="flex justify-between items-center">
+                                            <span className="text-slate-400">{part.label} ({Math.round(part.weight * 100)}%)</span>
+                                            <span className={part.score === null ? 'text-slate-400' : part.score >= 70 ? 'text-emerald-600' : part.score >= 50 ? 'text-amber-500' : 'text-rose-500'}>
+                                                {part.score === null ? 'No data' : `${part.score}/100`}
+                                            </span>
+                                        </div>
+                                    ))}
+                                    <p className="text-[11px] font-medium text-slate-400 pt-1">Parts without data are left out of the score.</p>
                                 </div>
                             </div>
                         </div>
@@ -344,29 +345,28 @@ const Customer360Workspace = () => {
                                     </tr>
                                 </thead>
                                 <tbody className="text-xs font-bold text-slate-700 divide-y divide-slate-50">
-                                    {activities.map(deal => (
-                                        // Mock or real deals matching dealId
+                                    {deals.map(deal => (
                                         <tr key={deal._id} className="hover:bg-slate-50/50">
-                                            <td className="px-6 py-4 font-black text-slate-900">{deal.dealId?.title || 'Upgrade Project'}</td>
-                                            <td className="px-6 py-4 text-right font-mono text-primary-600">₹{(deal.dealId?.value || 25000).toLocaleString()}</td>
-                                            <td className="px-6 py-4 text-center font-mono">{deal.dealId?.probability || 60}%</td>
-                                            <td className="px-6 py-4 text-slate-500">{deal.dealId?.forecastCategory || 'Commit'}</td>
+                                            <td className="px-6 py-4 font-black text-slate-900">{deal.title}</td>
+                                            <td className="px-6 py-4 text-right font-mono text-primary-600">{formatMoney(deal.value || 0)}</td>
+                                            <td className="px-6 py-4 text-center font-mono">{deal.probability ?? 0}%</td>
+                                            <td className="px-6 py-4 text-slate-500">{deal.forecastCategory || '-'}</td>
                                             <td className="px-6 py-4">
                                                 <span className={`text-[10px] font-black uppercase px-2 py-0.5 rounded ${
-                                                    deal.dealId?.status === 'Won' ? 'bg-emerald-50 text-emerald-700' :
-                                                    deal.dealId?.status === 'Lost' ? 'bg-rose-50 text-rose-700' : 'bg-primary-50 text-primary-700'
+                                                    deal.status === 'Won' ? 'bg-emerald-50 text-emerald-700' :
+                                                    deal.status === 'Lost' ? 'bg-rose-50 text-rose-700' : 'bg-primary-50 text-primary-700'
                                                 }`}>
-                                                    {deal.dealId?.status || 'Open'}
+                                                    {deal.status}
                                                 </span>
                                             </td>
                                             <td className="px-6 py-4 text-slate-400">
-                                                {formatDate(deal.dealId?.expectedCloseDate, 'N/A')}
+                                                {formatDate(deal.expectedCloseDate, 'N/A')}
                                             </td>
                                         </tr>
                                     ))}
-                                    {activities.length === 0 && (
+                                    {deals.length === 0 && (
                                         <tr>
-                                            <td colSpan="6" className="p-8 text-center text-slate-400 font-bold uppercase tracking-widest text-xs">No active opportunities.</td>
+                                            <td colSpan="6" className="p-8 text-center text-slate-400 font-bold uppercase tracking-widest text-xs">No deals.</td>
                                         </tr>
                                     )}
                                 </tbody>
@@ -395,10 +395,10 @@ const Customer360Workspace = () => {
                                 <tbody className="text-xs font-bold text-slate-700 divide-y divide-slate-50">
                                     {quotations.map(q => (
                                         <tr key={q._id} className="hover:bg-slate-50/50">
-                                            <td className="px-6 py-4 font-black text-slate-900">{q.quotationNumber}</td>
-                                            <td className="px-6 py-4 text-right font-mono">₹{(q.subtotal || 0).toLocaleString()}</td>
-                                            <td className="px-6 py-4 text-right font-mono">₹{(q.totalTax || 0).toLocaleString()}</td>
-                                            <td className="px-6 py-4 text-right font-mono text-primary-600">₹{(q.grandTotal || 0).toLocaleString()}</td>
+                                            <td className="px-6 py-4 font-black text-slate-900">{q.quotationNumber || q.quotationNo}</td>
+                                            <td className="px-6 py-4 text-right font-mono">{formatMoney(q.subtotal || 0)}</td>
+                                            <td className="px-6 py-4 text-right font-mono">{formatMoney(q.totalTax || 0)}</td>
+                                            <td className="px-6 py-4 text-right font-mono text-primary-600">{formatMoney(q.grandTotal || 0)}</td>
                                             <td className="px-6 py-4 text-slate-500">{q.createdBy?.name || 'Sales Rep'}</td>
                                             <td className="px-6 py-4">
                                                 <span className={`text-[10px] font-black uppercase px-2.5 py-1 rounded-lg border ${
@@ -446,7 +446,7 @@ const Customer360Workspace = () => {
                                             <td className="px-6 py-4">{c.title}</td>
                                             <td className="px-6 py-4 text-slate-500">{formatDate(c.startDate)}</td>
                                             <td className="px-6 py-4 text-slate-500">{formatDate(c.endDate)}</td>
-                                            <td className="px-6 py-4 text-right font-mono text-primary-600">₹{(c.value || 0).toLocaleString()}</td>
+                                            <td className="px-6 py-4 text-right font-mono text-primary-600">{formatMoney(c.value || 0)}</td>
                                             <td className="px-6 py-4">
                                                 <span className={`text-[10px] font-black uppercase px-2 py-0.5 rounded ${
                                                     c.status === 'Active' ? 'bg-emerald-50 text-emerald-700' : 'bg-slate-50 text-slate-500'
@@ -484,7 +484,7 @@ const Customer360Workspace = () => {
                                     <tr>
                                         <th className="px-6 py-4">Order ID</th>
                                         <th className="px-6 py-4 text-right">Subtotal</th>
-                                        <th className="px-6 py-4 text-right">Taxable</th>
+                                        <th className="px-6 py-4 text-right">Discount</th>
                                         <th className="px-6 py-4 text-right">Grand Total</th>
                                         <th className="px-6 py-4">Salesperson</th>
                                         <th className="px-6 py-4">Status</th>
@@ -495,9 +495,9 @@ const Customer360Workspace = () => {
                                     {orders.map(o => (
                                         <tr key={o._id} className="hover:bg-slate-50/50">
                                             <td className="px-6 py-4 font-mono font-black text-slate-900">{o.orderNumber}</td>
-                                            <td className="px-6 py-4 text-right font-mono">₹{(o.subtotal || 0).toLocaleString()}</td>
-                                            <td className="px-6 py-4 text-right font-mono">₹{(o.totalDiscount || 0).toLocaleString()}</td>
-                                            <td className="px-6 py-4 text-right font-mono text-primary-600">₹{(o.grandTotal || 0).toLocaleString()}</td>
+                                            <td className="px-6 py-4 text-right font-mono">{formatMoney(o.subtotal || 0)}</td>
+                                            <td className="px-6 py-4 text-right font-mono">{formatMoney(o.totalDiscount || 0)}</td>
+                                            <td className="px-6 py-4 text-right font-mono text-primary-600">{formatMoney(o.grandTotal || 0)}</td>
                                             <td className="px-6 py-4 text-slate-500">{o.createdBy?.name || 'Sales Rep'}</td>
                                             <td className="px-6 py-4">
                                                 <span className={`text-[10px] font-black uppercase px-2 py-0.5 rounded ${
@@ -520,7 +520,7 @@ const Customer360Workspace = () => {
                     </div>
                 )}
 
-                {/* INVOICES & PAYMENTS TAB */}
+                {/* INVOICES TAB */}
                 {activeTab === 'invoices' && (
                     <div className="space-y-6">
                         <h3 className="font-black text-slate-800 text-sm uppercase tracking-wider">Billing Ledger</h3>
@@ -532,7 +532,6 @@ const Customer360Workspace = () => {
                                         <th className="px-6 py-4 text-right">Items Qty</th>
                                         <th className="px-6 py-4 text-right">Total Tax</th>
                                         <th className="px-6 py-4 text-right">Grand Total</th>
-                                        <th className="px-6 py-4">Payment Status</th>
                                         <th className="px-6 py-4 text-right">Billing Date</th>
                                     </tr>
                                 </thead>
@@ -541,19 +540,14 @@ const Customer360Workspace = () => {
                                         <tr key={i._id} className="hover:bg-slate-50/50">
                                             <td className="px-6 py-4 font-mono font-black text-slate-900">{i.voucherNumber}</td>
                                             <td className="px-6 py-4 text-center font-mono">{i.totalQty}</td>
-                                            <td className="px-6 py-4 text-right font-mono">₹{(i.totalTax || 0).toLocaleString()}</td>
-                                            <td className="px-6 py-4 text-right font-mono text-primary-600">₹{(i.grandTotal || 0).toLocaleString()}</td>
-                                            <td className="px-6 py-4">
-                                                <span className="text-[10px] font-black uppercase bg-emerald-50 text-emerald-700 px-2 py-0.5 rounded border border-emerald-100">
-                                                    Paid
-                                                </span>
-                                            </td>
+                                            <td className="px-6 py-4 text-right font-mono">{formatMoney(i.totalTax || 0)}</td>
+                                            <td className="px-6 py-4 text-right font-mono text-primary-600">{formatMoney(i.grandTotal || 0)}</td>
                                             <td className="px-6 py-4 text-right text-slate-400">{formatDate(i.date)}</td>
                                         </tr>
                                     ))}
                                     {invoices.length === 0 && (
                                         <tr>
-                                            <td colSpan="6" className="p-8 text-center text-slate-400 font-bold uppercase tracking-widest text-xs">No billing invoices found.</td>
+                                            <td colSpan="5" className="p-8 text-center text-slate-400 font-bold uppercase tracking-widest text-xs">No billing invoices found.</td>
                                         </tr>
                                     )}
                                 </tbody>
@@ -702,31 +696,19 @@ const Customer360Workspace = () => {
                 {/* ANALYTICS TAB */}
                 {activeTab === 'analytics' && (
                     <div className="space-y-8">
-                        <h3 className="font-black text-slate-800 text-sm uppercase tracking-wider">Historical Account Performance</h3>
-                        <div className="h-80 bg-slate-50 p-6 rounded-2xl border border-slate-100">
-                            <ResponsiveContainer width="100%" height="100%">
-                                <AreaChart data={[
-                                    { date: 'Jan', revenue: Math.round(stats.clv * 0.1) || 5000 },
-                                    { date: 'Feb', revenue: Math.round(stats.clv * 0.25) || 12000 },
-                                    { date: 'Mar', revenue: Math.round(stats.clv * 0.4) || 24000 },
-                                    { date: 'Apr', revenue: Math.round(stats.clv * 0.65) || 35000 },
-                                    { date: 'May', revenue: Math.round(stats.clv * 0.8) || 55000 },
-                                    { date: 'Jun', revenue: stats.clv || 82000 }
-                                ]}>
-                                    <defs>
-                                        <linearGradient id="clvColor" x1="0" y1="0" x2="0" y2="1">
-                                            <stop offset="5%" stopColor="#0d9488" stopOpacity={0.3}/>
-                                            <stop offset="95%" stopColor="#0d9488" stopOpacity={0}/>
-                                        </linearGradient>
-                                    </defs>
-                                    <CartesianGrid strokeDasharray="3 3" vertical={false} />
-                                    <XAxis dataKey="date" tick={{ fontSize: 10, fontWeight: 'bold' }} />
-                                    <YAxis tick={{ fontSize: 10, fontWeight: 'bold' }} />
-                                    <Tooltip />
-                                    <Area type="monotone" dataKey="revenue" name="Customer Revenue" stroke="#0d9488" fillOpacity={1} fill="url(#clvColor)" strokeWidth={3} />
-                                </AreaChart>
-                            </ResponsiveContainer>
-                        </div>
+                        <ChartCard
+                            title="Invoiced by Month"
+                            note="Invoices of the last 12 months, with GST"
+                            empty={revenueByMonth.some(row => row.revenue > 0) ? '' : 'No invoice in the last 12 months.'}
+                        >
+                            <BarChart data={revenueByMonth}>
+                                <CartesianGrid {...GRID} />
+                                <XAxis dataKey="month" {...AXIS} />
+                                <YAxis {...AXIS} width={56} tickFormatter={formatMoneyShort} />
+                                <Tooltip cursor={{ fill: 'rgba(148, 163, 184, 0.12)' }} formatter={formatMoney} />
+                                <Bar dataKey="revenue" name="Invoiced" fill={CHART_COLORS.main} {...COLUMN} />
+                            </BarChart>
+                        </ChartCard>
                     </div>
                 )}
 

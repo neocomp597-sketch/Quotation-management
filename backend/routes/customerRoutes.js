@@ -19,9 +19,8 @@ const {
     getCustomerAnalyticsTopCustomers,
     getCustomerAnalyticsChurn,
     getCustomerAnalyticsCLV,
-    getCustomerAnalyticsRepeatBusiness,
-    getCustomerAnalyticsOutstanding,
-    getCustomerAnalyticsHealth,
+    getCustomerAnalyticsGrowth,
+    getCustomerAnalyticsSatisfaction,
     getCustomerAnalyticsExport,
     getCustomerAnalyticsTable,
     getCustomer360Data
@@ -42,9 +41,8 @@ router.get('/analytics/segmentation', protect, getCustomerAnalyticsSegmentation)
 router.get('/analytics/top-customers', protect, getCustomerAnalyticsTopCustomers);
 router.get('/analytics/churn', protect, getCustomerAnalyticsChurn);
 router.get('/analytics/clv', protect, getCustomerAnalyticsCLV);
-router.get('/analytics/repeat-business', protect, getCustomerAnalyticsRepeatBusiness);
-router.get('/analytics/outstanding', protect, getCustomerAnalyticsOutstanding);
-router.get('/analytics/health', protect, getCustomerAnalyticsHealth);
+router.get('/analytics/growth', protect, getCustomerAnalyticsGrowth);
+router.get('/analytics/satisfaction', protect, getCustomerAnalyticsSatisfaction);
 router.get('/analytics/export', protect, getCustomerAnalyticsExport);
 router.get('/analytics/table', protect, getCustomerAnalyticsTable);
 

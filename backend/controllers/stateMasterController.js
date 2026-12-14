@@ -60,6 +60,8 @@ const getEffectiveCompanyId = async (req) => {
     return companyId?.toString ? companyId.toString() : companyId;
 };
 
+exports.DEFAULT_INDIAN_STATES = DEFAULT_INDIAN_STATES;
+
 exports.getAll = async (req, res) => {
     try {
         const companyId = await getEffectiveCompanyId(req);

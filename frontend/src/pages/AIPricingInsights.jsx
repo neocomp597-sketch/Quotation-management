@@ -1,471 +1,401 @@
-import React, { useState, useEffect } from 'react';
-import { ResponsiveContainer, RadarChart, PolarGrid, PolarAngleAxis, PolarRadiusAxis, Radar, BarChart, Bar, XAxis, YAxis, Tooltip, CartesianGrid, Cell } from 'recharts';
-import { MdAutoGraph, MdTrendingUp, MdInfo, MdCheckCircle, MdCancel, MdWarning, MdLightbulb, MdLocationOn, MdShowChart, MdAttachMoney, MdHelpOutline } from 'react-icons/md';
-import { productService, customerService, cpqService } from '../services/api';
+import React, { useEffect, useMemo, useState } from 'react';
+import { BarChart, Bar, CartesianGrid, Cell, LabelList, Tooltip, XAxis, YAxis } from 'recharts';
+import { MdAutoGraph, MdCancel, MdCheckCircle, MdInfo, MdWarning } from 'react-icons/md';
 import { toast } from 'react-toastify';
+import ChartCard, { NoData } from '../components/ChartCard';
+import SearchableSelect from '../components/SearchableSelect';
+import { customerService, pricingAnalyticsService, productService } from '../services/api';
+import { formatDate } from '../utils/helpers';
+import { AXIS, CHART_COLORS, COLUMN, GRID } from '../utils/chartStyle';
+import { formatMoney, formatPercent } from '../utils/formatters';
+
+// The rules a new quotation is checked against (backend/controllers/quotationController.js)
+const APPROVAL_MARGIN = 10;
+const APPROVAL_TOTAL = 1000000;
+
+const LIST_SIZE = 50;
+const SEARCH_DELAY_MS = 300;
+const OTHER_COLOR = '#94a3b8';
+const FIELD = 'w-full px-4 py-3 bg-slate-50 border border-slate-200 rounded-2xl text-sm font-bold focus:ring-4 focus:ring-primary-500/10 focus:border-primary-500 outline-none transition-all';
+const PICKER = `${FIELD} flex items-center justify-between gap-2 text-left`;
+
+const BASIS = {
+    customer: 'with this customer',
+    product: 'for this product',
+    state: 'in this state',
+    all: 'of all customers and products'
+};
+
+const listOf = (res) => (Array.isArray(res.data) ? res.data : res.data?.data || []);
+const round1 = (value) => Math.round(value * 10) / 10;
+
+/** A picker's records: the first ones at once, the matching ones as the user types. */
+const useSearchList = (fetchList, failText) => {
+    const [records, setRecords] = useState([]);
+    const [text, setText] = useState('');
+
+    useEffect(() => {
+        let current = true;
+        const timer = setTimeout(() => {
+            fetchList({ page: 1, limit: LIST_SIZE, search: text.trim() || undefined })
+                .then((res) => { if (current) setRecords(listOf(res)); })
+                .catch((err) => {
+                    console.error(failText, err);
+                    if (current) toast.error(failText);
+                });
+        }, text ? SEARCH_DELAY_MS : 0);
+        return () => {
+            current = false;
+            clearTimeout(timer);
+        };
+    }, [fetchList, failText, text]);
+
+    return [records, setText];
+};
+
+const fetchCustomers = (params) => customerService.getAll({ ...params, excludeEmployees: true });
+const fetchProducts = (params) => productService.getAll(params);
+
+/** The chosen record stays in the list while the user searches for another one. */
+const optionsOf = (records, chosen, label) => [
+    ...(chosen && !records.some((record) => record._id === chosen._id) ? [chosen] : []),
+    ...records
+].map((record) => ({ value: record._id, label: label(record) }));
+
+const customerName = (customer) => customer.companyName || customer.customerName;
+const productName = (product) => `${product.productName}${product.productCode ? ` (${product.productCode})` : ''}`;
+
+/** What the typed price comes to. The margin is null without a cost price. */
+const workOut = ({ price, cost, quantity, discount, gst }) => {
+    const net = price * (1 - discount / 100);
+    const total = net * quantity;
+    const known = price > 0 && cost > 0;
+    return {
+        net,
+        total,
+        totalWithGst: total * (1 + gst / 100),
+        margin: known && net > 0 ? round1(((net - cost) / net) * 100) : null,
+        // A quotation is checked on its price before the discount
+        marginBeforeDiscount: known ? ((price - cost) / price) * 100 : null,
+        belowCost: known && net < cost
+    };
+};
+
+const adviceOf = ({ price, cost, discount }, result, insights) => {
+    if (!(price > 0)) return [{ type: 'info', text: 'Choose a product or type a unit price to see the result.' }];
+    const advice = [];
+    if (result.marginBeforeDiscount === null) {
+        advice.push({ type: 'info', text: 'No cost price is saved for this product. Type one to see the margin.' });
+    } else if (result.marginBeforeDiscount < 0) {
+        advice.push({ type: 'error', text: 'The unit price is below the cost price. A quotation with this price is not accepted.' });
+    } else if (result.belowCost) {
+        advice.push({ type: 'error', text: `With this discount you sell below cost. The highest discount without a loss is ${Math.floor((1 - cost / price) * 1000) / 10}%.` });
+    } else if (result.marginBeforeDiscount < APPROVAL_MARGIN) {
+        advice.push({ type: 'warn', text: `The margin before discount is below ${APPROVAL_MARGIN}%, so the quotation needs approval.` });
+    } else if (result.margin < APPROVAL_MARGIN) {
+        advice.push({ type: 'warn', text: `The discount brings the margin down to ${result.margin}%. A discount of up to ${Math.max(0, Math.floor((1 - cost / (price * (1 - APPROVAL_MARGIN / 100))) * 1000) / 10)}% keeps it at ${APPROVAL_MARGIN}% or more.` });
+    } else {
+        advice.push({ type: 'success', text: `The margin after discount is ${result.margin}%.` });
+    }
+    if (result.totalWithGst > APPROVAL_TOTAL) {
+        advice.push({ type: 'warn', text: `The total with GST is ${formatMoney(result.totalWithGst)}. A quotation above ${formatMoney(APPROVAL_TOTAL)} needs approval.` });
+    }
+    const usual = insights?.averageDiscount;
+    const compared = usual && [['product', 'for this product'], ['customer', 'for this customer'], ['all', 'on all quotations']]
+        .find(([key]) => usual[key] !== null);
+    if (compared) {
+        const difference = round1(discount - usual[compared[0]]);
+        if (difference !== 0) {
+            advice.push({
+                type: 'info',
+                text: `Your discount is ${Math.abs(difference)} ${Math.abs(difference) === 1 ? 'point' : 'points'} ${difference > 0 ? 'higher' : 'lower'} than your average ${compared[1]} (${usual[compared[0]]}%).`
+            });
+        }
+    }
+    return advice;
+};
+
+const ADVICE_ICONS = {
+    error: <MdCancel className="text-rose-500" size={18} />,
+    warn: <MdWarning className="text-amber-500" size={18} />,
+    success: <MdCheckCircle className="text-emerald-500" size={18} />,
+    info: <MdInfo className="text-primary-500" size={18} />
+};
+
+const Field = ({ label, children }) => (
+    <label className="block space-y-1">
+        <span className="text-[10px] font-black text-slate-500 uppercase tracking-widest">{label}</span>
+        {children}
+    </label>
+);
+
+const numberIn = (value, min, max) => Math.min(max, Math.max(min, Number(value) || 0));
 
 const AIPricingInsights = () => {
-    const [products, setProducts] = useState([]);
-    const [customers, setCustomers] = useState([]);
-    const [loading, setLoading] = useState(true);
+    const [customers, searchCustomers] = useSearchList(fetchCustomers, 'Could not load the customers');
+    const [products, searchProducts] = useSearchList(fetchProducts, 'Could not load the products');
+    const [customer, setCustomer] = useState(null);
+    const [product, setProduct] = useState(null);
+    const [form, setForm] = useState({ price: '', cost: '', quantity: '1', discount: '0', state: '' });
+    const [insights, setInsights] = useState(null);
+    const [failed, setFailed] = useState(false);
 
-    // Form inputs for deal simulation
-    const [selectedProduct, setSelectedProduct] = useState('');
-    const [selectedCustomer, setSelectedCustomer] = useState('');
-    const [proposedDiscount, setProposedDiscount] = useState(10);
-    const [competitorPresence, setCompetitorPresence] = useState('none'); // 'none', 'higher', 'equal', 'lower'
-    const [region, setRegion] = useState('Maharashtra'); // matches customer states
-    const [quantity, setQuantity] = useState(1);
+    const change = (field) => (event) => setForm((previous) => ({ ...previous, [field]: event.target.value }));
 
-    // Simulation outputs
-    const [winProbability, setWinProbability] = useState(65);
-    const [marginRisk, setMarginRisk] = useState('Low');
-    const [marginPercent, setMarginPercent] = useState(25);
-    const [recommendedDiscount, setRecommendedDiscount] = useState({ min: 5, target: 8, max: 12 });
-    const [aiTips, setAiTips] = useState([]);
-    const [similarDeals, setSimilarDeals] = useState([]);
-    
-    // Chart data for regional benchmarks
-    const [regionalData, setRegionalData] = useState([
-        { name: 'Maharashtra', AvgDiscount: 8.5, WinRatio: 72 },
-        { name: 'Gujarat', AvgDiscount: 9.2, WinRatio: 68 },
-        { name: 'Karnataka', AvgDiscount: 7.8, WinRatio: 75 },
-        { name: 'Delhi', AvgDiscount: 10.5, WinRatio: 60 },
-        { name: 'Tamil Nadu', AvgDiscount: 8.0, WinRatio: 74 },
-        { name: 'Telangana', AvgDiscount: 9.0, WinRatio: 70 },
-    ]);
-
-    // Radar chart data for deal score dimensions
-    const [radarData, setRadarData] = useState([
-        { subject: 'Margin Safety', A: 80, fullMark: 100 },
-        { subject: 'Price Competitiveness', A: 70, fullMark: 100 },
-        { subject: 'Customer History', A: 60, fullMark: 100 },
-        { subject: 'Volume Advantage', A: 50, fullMark: 100 },
-        { subject: 'Strategic Value', A: 75, fullMark: 100 },
-    ]);
-
-    useEffect(() => {
-        const loadInitialData = async () => {
-            setLoading(true);
-            try {
-                const [prodRes, custRes] = await Promise.all([
-                    productService.getAll({ limit: 100 }),
-                    customerService.getAll({ limit: 100 })
-                ]);
-                const prods = Array.isArray(prodRes.data) ? prodRes.data : prodRes.data?.data || [];
-                const custs = Array.isArray(custRes.data) ? custRes.data : custRes.data?.data || [];
-                setProducts(prods);
-                setCustomers(custs);
-                
-                if (prods.length > 0) setSelectedProduct(prods[0]._id);
-                if (custs.length > 0) {
-                    setSelectedCustomer(custs[0]._id);
-                    if (custs[0].billingAddress?.state) {
-                        setRegion(custs[0].billingAddress.state);
-                    }
-                }
-            } catch (err) {
-                console.error('Error loading AI pricing dependencies:', err);
-                toast.error('Failed to load products/customers for AI Simulator');
-            } finally {
-                setLoading(false);
-            }
-        };
-        loadInitialData();
-    }, []);
-
-    // Perform analysis whenever inputs change
-    useEffect(() => {
-        if (!selectedProduct) return;
-
-        const prod = products.find(p => p._id === selectedProduct);
-        const cust = customers.find(c => c._id === selectedCustomer);
-        if (!prod) return;
-
-        // Base Calculations
-        const baseCost = prod.pricing?.baseCost || (prod.basePrice * 0.7) || 1000;
-        const sellingPrice = prod.basePrice || 1500;
-        const discountedPrice = sellingPrice * (1 - proposedDiscount / 100);
-        const marginVal = discountedPrice - baseCost;
-        const marginPct = sellingPrice > 0 ? (marginVal / discountedPrice) * 100 : 0;
-        setMarginPercent(Math.round(marginPct * 10) / 10);
-
-        // Compute margin risk based on system policies
-        let risk = 'Low';
-        if (marginPct < 0) risk = 'Blocked';
-        else if (marginPct < 5) risk = 'Critical (Director Auth)';
-        else if (marginPct < 10) risk = 'High (Manager Auth)';
-        else if (marginPct < 15) risk = 'Medium';
-        setMarginRisk(risk);
-
-        // Recommend discount range
-        let targetDisc = 8;
-        if (cust) {
-            targetDisc = cust.defaultDiscount || 8;
-        }
-        setRecommendedDiscount({
-            min: Math.max(0, targetDisc - 3),
-            target: targetDisc,
-            max: Math.min(25, targetDisc + 4)
-        });
-
-        // Compute AI Win Probability
-        let prob = 70; // starting probability
-        
-        // Discount factor: higher discount increases probability up to a point, but negative margins flag as 0%
-        if (marginPct < 0) {
-            prob = 0;
-        } else {
-            prob += (proposedDiscount - targetDisc) * 2.5;
-            
-            // Competitor Presence influence
-            if (competitorPresence === 'lower') {
-                prob -= 25; // hard to win against lower competitor price without discount
-            } else if (competitorPresence === 'equal') {
-                prob -= 10;
-            } else if (competitorPresence === 'higher') {
-                prob += 15;
-            }
-
-            // Quantity volume bonus
-            if (quantity > 10) prob += 5;
-            if (quantity > 50) prob += 10;
-
-            // Region average alignment
-            const regAvg = regionalData.find(r => r.name === region)?.AvgDiscount || 8;
-            if (proposedDiscount < regAvg - 2) {
-                prob -= 8; // too high price for local standard
-            } else if (proposedDiscount > regAvg + 2) {
-                prob += 6; // competitive locally
-            }
-        }
-
-        // Clamp prob between 0 and 99
-        prob = Math.max(0, Math.min(99, Math.round(prob)));
-        setWinProbability(prob);
-
-        // Update Radar Metrics based on inputs
-        setRadarData([
-            { subject: 'Margin Safety', A: Math.max(0, Math.min(100, Math.round(marginPct * 2.5))), fullMark: 100 },
-            { subject: 'Price Match', A: Math.max(0, Math.min(100, Math.round(proposedDiscount * 4 + (competitorPresence === 'lower' ? 20 : 50)))), fullMark: 100 },
-            { subject: 'Customer History', A: cust ? 75 : 50, fullMark: 100 },
-            { subject: 'Volume Factor', A: Math.min(100, 30 + quantity * 2), fullMark: 100 },
-            { subject: 'Regional Fit', A: Math.max(0, Math.min(100, 90 - Math.abs(proposedDiscount - (regionalData.find(r => r.name === region)?.AvgDiscount || 8)) * 8)), fullMark: 100 },
-        ]);
-
-        // Generate AI Tips
-        const tips = [];
-        if (marginPct < 0) {
-            tips.push({ type: 'error', text: 'Pricing blocks the transaction due to negative profit margins. Increase proposed unit price.' });
-        } else if (marginPct < 10) {
-            tips.push({ type: 'warn', text: `This margin (${Math.round(marginPct)}%) triggers approval routing. Target a discount below ${Math.round(proposedDiscount - (10 - marginPct))}% to bypass managers.` });
-        } else {
-            tips.push({ type: 'success', text: 'Profit margins are highly protected. The quote is cleared for automatic checkout without approvals.' });
-        }
-
-        if (competitorPresence === 'lower') {
-            tips.push({ type: 'info', text: 'Competitor is pricing lower. Instead of giving deep discounts, pitch subscription bundling with 12-month AMC support.' });
-        }
-        if (quantity > 20) {
-            tips.push({ type: 'success', text: 'Bulk order volume justifies the pricing tier. Excellent alignment with wholesale slab rules.' });
-        }
-        
-        const regAvg = regionalData.find(r => r.name === region)?.AvgDiscount || 8;
-        if (proposedDiscount > regAvg + 3) {
-            tips.push({ type: 'info', text: `Proposed discount is higher than regional average (${regAvg}%). Consider lowering it slightly to protect margin.` });
-        }
-
-        setAiTips(tips);
-
-        // Populate Mock similar deals
-        setSimilarDeals([
-            { client: 'Vasco Pipes Ltd', dealValue: sellingPrice * quantity * 0.9, discount: Math.round(proposedDiscount * 0.9), outcome: 'Won', date: '2 weeks ago' },
-            { client: 'Techno Systems', dealValue: sellingPrice * quantity * 0.85, discount: Math.round(proposedDiscount * 1.1), outcome: 'Won', date: '1 month ago' },
-            { client: 'Hindustan Heavy Tech', dealValue: sellingPrice * quantity, discount: Math.round(proposedDiscount * 0.5), outcome: 'Lost', date: '2 months ago' }
-        ]);
-
-    }, [selectedProduct, selectedCustomer, proposedDiscount, competitorPresence, region, quantity, products, customers]);
-
-    const handleCustomerChange = (e) => {
-        const id = e.target.value;
-        setSelectedCustomer(id);
-        const cust = customers.find(c => c._id === id);
-        if (cust?.billingAddress?.state) {
-            setRegion(cust.billingAddress.state);
-        }
+    const chooseProduct = (id) => {
+        const chosen = [product, ...products].find((record) => record?._id === id) || null;
+        setProduct(chosen);
+        setForm((previous) => ({ ...previous, price: chosen?.basePrice || '', cost: chosen?.pricing?.baseCost || '' }));
+    };
+    const chooseCustomer = (id) => {
+        const chosen = [customer, ...customers].find((record) => record?._id === id) || null;
+        setCustomer(chosen);
+        setForm((previous) => ({ ...previous, state: chosen?.billingAddress?.state || '' }));
     };
 
-    if (loading) {
-        return (
-            <div className="p-20 text-center">
-                <div className="inline-block animate-spin rounded-full h-8 w-8 border-4 border-primary-600 border-t-transparent mb-4"></div>
-                <p className="text-slate-400 font-bold uppercase tracking-widest text-xs">AI Models Initializing...</p>
-            </div>
-        );
-    }
+    useEffect(() => {
+        let current = true;
+        pricingAnalyticsService.getPricingInsights({
+            productId: product?._id,
+            customerId: customer?._id,
+            state: form.state || undefined
+        }).then((res) => {
+            if (!current) return;
+            setInsights(res.data);
+            setFailed(false);
+        }).catch((err) => {
+            if (!current) return;
+            console.error('Error loading pricing insights:', err);
+            setInsights(null);
+            setFailed(true);
+        });
+        return () => { current = false; };
+    }, [product, customer, form.state]);
+
+    const values = useMemo(() => ({
+        price: numberIn(form.price, 0, Infinity),
+        cost: numberIn(form.cost, 0, Infinity),
+        quantity: numberIn(form.quantity, 0, Infinity),
+        discount: numberIn(form.discount, 0, 100),
+        gst: product?.gstPercentage || 0
+    }), [form, product]);
+    const result = workOut(values);
+    const needsApproval = (result.marginBeforeDiscount !== null && result.marginBeforeDiscount < APPROVAL_MARGIN)
+        || result.totalWithGst > APPROVAL_TOTAL;
+
+    const state = insights?.state || form.state;
+    const stateNames = [...new Set([...(insights?.states || []).map((row) => row.state), state].filter(Boolean))].sort();
+    const winRate = insights?.winRate;
+    const average = insights?.averageDiscount;
+    const comparison = average
+        ? [
+            { name: 'This price', discount: values.discount },
+            { name: 'Product', discount: average.product },
+            { name: 'Customer', discount: average.customer },
+            { name: 'State', discount: average.state },
+            { name: 'All', discount: average.all }
+        ].filter((row) => row.discount !== null)
+        : [];
+    const states = (insights?.states || []).filter((row) => row.averageDiscount !== null).slice(0, 8);
+    const closedText = insights && !insights.closedQuotations
+        ? 'No quotation has become an order or been rejected yet.'
+        : '';
+    const loadingText = failed ? 'The past quotations could not be loaded. Open the page again to retry.' : 'Loading...';
 
     return (
         <div className="space-y-6">
             <div>
                 <h1 className="text-3xl font-black text-slate-900 tracking-tight font-outfit uppercase flex items-center gap-3">
-                    <MdAutoGraph className="text-primary-600 animate-pulse" />
+                    <MdAutoGraph className="text-primary-600" />
                     AI Pricing & Win Insights
                 </h1>
-                <p className="text-slate-500 font-medium">Predict deal closures, evaluate approval risks, and optimize discounting using predictive models.</p>
+                <p className="text-slate-500 font-medium">Check a price before you quote it, next to your own past quotations.</p>
             </div>
 
             <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-                {/* Column 1: Configurator Inputs */}
-                <div className="bg-white p-6 rounded-[2rem] border border-slate-100 shadow-sm space-y-6 lg:col-span-1">
-                    <h3 className="text-sm font-black text-slate-900 uppercase tracking-wider flex items-center gap-2">
-                        <span className="h-2 w-2 rounded-full bg-primary-600"></span>
-                        Simulation Parameters
-                    </h3>
-
-                    <div className="space-y-4">
-                        <div className="space-y-1">
-                            <label className="text-[10px] font-black text-slate-400 uppercase tracking-widest">Target Customer</label>
-                            <select 
-                                value={selectedCustomer} 
-                                onChange={handleCustomerChange}
-                                className="w-full px-4 py-3 bg-slate-50 border border-slate-200 rounded-2xl text-sm font-bold focus:ring-4 focus:ring-primary-500/10 focus:border-primary-500 outline-none transition-all"
-                            >
-                                <option value="">Select Customer...</option>
-                                {customers.map(c => (
-                                    <option key={c._id} value={c._id}>{c.companyName}</option>
-                                ))}
-                            </select>
-                        </div>
-
-                        <div className="space-y-1">
-                            <label className="text-[10px] font-black text-slate-400 uppercase tracking-widest">Select Product / Asset</label>
-                            <select 
-                                value={selectedProduct} 
-                                onChange={(e) => setSelectedProduct(e.target.value)}
-                                className="w-full px-4 py-3 bg-slate-50 border border-slate-200 rounded-2xl text-sm font-bold focus:ring-4 focus:ring-primary-500/10 focus:border-primary-500 outline-none transition-all"
-                            >
-                                <option value="">Select Product...</option>
-                                {products.map(p => (
-                                    <option key={p._id} value={p._id}>{p.productName} (₹{(p.basePrice || 0).toLocaleString()})</option>
-                                ))}
-                            </select>
-                        </div>
-
-                        <div className="grid grid-cols-2 gap-4">
-                            <div className="space-y-1">
-                                <label className="text-[10px] font-black text-slate-400 uppercase tracking-widest">Order Quantity</label>
-                                <input 
-                                    type="number" 
-                                    min="1"
-                                    value={quantity}
-                                    onChange={(e) => setQuantity(Math.max(1, parseInt(e.target.value) || 1))}
-                                    className="w-full px-4 py-3 bg-slate-50 border border-slate-200 rounded-2xl text-sm font-bold focus:ring-4 focus:ring-primary-500/10 focus:border-primary-500 outline-none transition-all"
-                                />
-                            </div>
-                            <div className="space-y-1">
-                                <label className="text-[10px] font-black text-slate-400 uppercase tracking-widest">Proposed Discount</label>
-                                <div className="relative">
-                                    <input 
-                                        type="number" 
-                                        min="0"
-                                        max="100"
-                                        value={proposedDiscount}
-                                        onChange={(e) => setProposedDiscount(Math.max(0, Math.min(100, parseFloat(e.target.value) || 0)))}
-                                        className="w-full pr-10 pl-4 py-3 bg-slate-50 border border-slate-200 rounded-2xl text-sm font-bold focus:ring-4 focus:ring-primary-500/10 focus:border-primary-500 outline-none transition-all"
-                                    />
-                                    <span className="absolute right-4 top-1/2 -translate-y-1/2 text-slate-400 font-bold">%</span>
-                                </div>
-                            </div>
-                        </div>
-
-                        <div className="space-y-1">
-                            <label className="text-[10px] font-black text-slate-400 uppercase tracking-widest">Competitor Match Status</label>
-                            <select 
-                                value={competitorPresence}
-                                onChange={(e) => setCompetitorPresence(e.target.value)}
-                                className="w-full px-4 py-3 bg-slate-50 border border-slate-200 rounded-2xl text-sm font-bold focus:ring-4 focus:ring-primary-500/10 focus:border-primary-500 outline-none transition-all"
-                            >
-                                <option value="none">No Competitors Present</option>
-                                <option value="higher">Competitor offers Higher price</option>
-                                <option value="equal">Competitor matches our List Price</option>
-                                <option value="lower">Competitor offers Lower Price</option>
-                            </select>
-                        </div>
-
-                        <div className="space-y-1">
-                            <label className="text-[10px] font-black text-slate-400 uppercase tracking-widest">Geographical Region</label>
-                            <select 
-                                value={region}
-                                onChange={(e) => setRegion(e.target.value)}
-                                className="w-full px-4 py-3 bg-slate-50 border border-slate-200 rounded-2xl text-sm font-bold focus:ring-4 focus:ring-primary-500/10 focus:border-primary-500 outline-none transition-all"
-                            >
-                                <option value="Maharashtra">Maharashtra (West)</option>
-                                <option value="Gujarat">Gujarat (West)</option>
-                                <option value="Karnataka">Karnataka (South)</option>
-                                <option value="Delhi">Delhi (North)</option>
-                                <option value="Tamil Nadu">Tamil Nadu (South)</option>
-                                <option value="Telangana">Telangana (South)</option>
-                            </select>
-                        </div>
+                <div className="bg-white p-6 rounded-[2rem] border border-slate-100 dark:border-slate-800 shadow-sm space-y-4 lg:col-span-1">
+                    <h3 className="text-sm font-black text-slate-900 uppercase tracking-wider">The price to check</h3>
+                    <div className="space-y-1">
+                        <span className="text-[10px] font-black text-slate-500 uppercase tracking-widest">Customer</span>
+                        <SearchableSelect
+                            options={optionsOf(customers, customer, customerName)}
+                            value={customer?._id || ''}
+                            onChange={chooseCustomer}
+                            onSearchChange={searchCustomers}
+                            placeholder="Select customer"
+                            noResultsText="No customer found"
+                            inputClass={PICKER}
+                        />
                     </div>
+                    <div className="space-y-1">
+                        <span className="text-[10px] font-black text-slate-500 uppercase tracking-widest">Product</span>
+                        <SearchableSelect
+                            options={optionsOf(products, product, productName)}
+                            value={product?._id || ''}
+                            onChange={chooseProduct}
+                            onSearchChange={searchProducts}
+                            placeholder="Select product"
+                            noResultsText="No product found"
+                            inputClass={PICKER}
+                        />
+                    </div>
+                    <div className="grid grid-cols-2 gap-4">
+                        <Field label="Unit price (₹)">
+                            <input type="number" min="0" value={form.price} onChange={change('price')} className={FIELD} />
+                        </Field>
+                        <Field label="Cost price (₹)">
+                            <input type="number" min="0" value={form.cost} onChange={change('cost')} placeholder="Not saved" className={FIELD} />
+                        </Field>
+                        <Field label="Quantity">
+                            <input type="number" min="1" value={form.quantity} onChange={change('quantity')} className={FIELD} />
+                        </Field>
+                        <Field label="Discount (%)">
+                            <input type="number" min="0" max="100" value={form.discount} onChange={change('discount')} className={FIELD} />
+                        </Field>
+                    </div>
+                    <Field label="State">
+                        <select value={state} onChange={change('state')} className={FIELD}>
+                            <option value="">All states</option>
+                            {stateNames.map((name) => <option key={name} value={name}>{name}</option>)}
+                        </select>
+                    </Field>
                 </div>
 
-                {/* Column 2: Dashboard Gauges & Radar */}
                 <div className="lg:col-span-2 space-y-6">
                     <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-                        {/* Win Probability Circular Gauge */}
-                        <div className="bg-white p-6 rounded-[2rem] border border-slate-100 shadow-sm flex flex-col items-center justify-center text-center relative overflow-hidden">
-                            <h3 className="text-xs font-black text-slate-400 uppercase tracking-widest absolute top-6 left-6">Win Probability</h3>
-                            
-                            <div className="relative flex items-center justify-center h-48 w-48 mt-4">
-                                <svg className="w-full h-full transform -rotate-90" viewBox="0 0 100 100">
-                                    <circle cx="50" cy="50" r="40" stroke="#F1F5F9" strokeWidth="8" fill="transparent" />
-                                    <circle 
-                                        cx="50" 
-                                        cy="50" 
-                                        r="40" 
-                                        stroke={winProbability > 70 ? '#10B981' : winProbability > 40 ? '#F59E0B' : '#EF4444'} 
-                                        strokeWidth="8" 
-                                        fill="transparent" 
-                                        strokeDasharray="251.2" 
-                                        strokeDashoffset={251.2 - (251.2 * winProbability) / 100}
-                                        strokeLinecap="round"
-                                        className="transition-all duration-700 ease-out"
-                                    />
-                                </svg>
-                                <div className="absolute flex flex-col items-center justify-center">
-                                    <span className="text-4xl font-black text-slate-900">{winProbability}%</span>
-                                    <span className="text-[10px] font-black uppercase text-slate-400 mt-1 tracking-wider">Likelihood</span>
-                                </div>
-                            </div>
-
-                            <div className="w-full grid grid-cols-2 gap-4 mt-6 pt-6 border-t border-slate-100 text-left">
+                        <div className="bg-white p-6 rounded-[2rem] border border-slate-100 dark:border-slate-800 shadow-sm space-y-4">
+                            <h3 className="text-sm font-black text-slate-900 uppercase tracking-wider">Past win rate</h3>
+                            {!insights && <NoData className="py-6">{loadingText}</NoData>}
+                            {insights && !winRate && (
+                                <NoData className="py-6">
+                                    {`Not enough quotations yet: ${insights.closedQuotations} closed so far, at least ${insights.minimumClosed} are needed.`}
+                                </NoData>
+                            )}
+                            {winRate && (
                                 <div>
-                                    <div className="text-[9px] font-black text-slate-400 uppercase tracking-widest">Margin Grade</div>
-                                    <div className="text-sm font-black text-slate-900 mt-0.5">{marginPercent}% Profit</div>
+                                    <div className="text-5xl font-black text-slate-900">{winRate.rate}%</div>
+                                    <p className="text-sm font-medium text-slate-500 mt-2">
+                                        {`${winRate.won} of ${winRate.closed} closed quotations ${BASIS[winRate.basis]} became an order.`}
+                                    </p>
+                                    <p className="text-xs font-medium text-slate-500 mt-2">
+                                        This is your history, not a forecast for this price.
+                                    </p>
                                 </div>
-                                <div>
-                                    <div className="text-[9px] font-black text-slate-400 uppercase tracking-widest">Approval Risk</div>
-                                    <span className={`inline-block text-xs font-black px-2 py-0.5 rounded mt-0.5 ${
-                                        marginRisk.includes('Low') ? 'bg-emerald-50 text-emerald-700 border border-emerald-100' :
-                                        marginRisk.includes('Medium') ? 'bg-amber-50 text-amber-700 border border-amber-100' : 'bg-rose-50 text-rose-700 border border-rose-100'
-                                    }`}>
-                                        {marginRisk}
-                                    </span>
-                                </div>
-                            </div>
+                            )}
+                            <dl className="grid grid-cols-2 gap-4 pt-4 border-t border-slate-100 dark:border-slate-800">
+                                {[
+                                    ['Price after discount', values.price > 0 ? formatMoney(result.net) : '-'],
+                                    ['Total with GST', values.price > 0 ? formatMoney(result.totalWithGst) : '-'],
+                                    ['Margin after discount', formatPercent(result.margin)],
+                                    ['Approval', values.price > 0 ? (needsApproval ? 'Needed' : 'Not needed') : '-']
+                                ].map(([label, value]) => (
+                                    <div key={label}>
+                                        <dt className="text-[10px] font-black text-slate-500 uppercase tracking-widest">{label}</dt>
+                                        <dd className="text-sm font-black text-slate-900 mt-0.5">{value}</dd>
+                                    </div>
+                                ))}
+                            </dl>
                         </div>
 
-                        {/* Radar Analysis */}
-                        <div className="bg-white p-6 rounded-[2rem] border border-slate-100 shadow-sm flex flex-col items-center justify-center">
-                            <h3 className="text-xs font-black text-slate-400 uppercase tracking-widest self-start mb-2">Deal Balance Matrix</h3>
-                            <div className="h-56 w-full flex items-center justify-center">
-                                <ResponsiveContainer width="100%" height="100%">
-                                    <RadarChart cx="50%" cy="50%" outerRadius="75%" data={radarData}>
-                                        <PolarGrid stroke="#F1F5F9" />
-                                        <PolarAngleAxis dataKey="subject" stroke="#64748B" fontSize={9} />
-                                        <PolarRadiusAxis angle={30} domain={[0, 100]} tick={false} stroke="#E2E8F0" />
-                                        <Radar name="Deal Score" dataKey="A" stroke="#0D9488" fill="#0D9488" fillOpacity={0.2} />
-                                    </RadarChart>
-                                </ResponsiveContainer>
-                            </div>
-                        </div>
+                        <ChartCard
+                            title="Your discount and your average"
+                            note="Average discount on closed quotations, in %"
+                            height="h-60"
+                            empty={!insights ? loadingText : closedText}
+                        >
+                            <BarChart data={comparison} margin={{ top: 20 }}>
+                                <CartesianGrid {...GRID} />
+                                <XAxis dataKey="name" {...AXIS} fontSize={10} interval={0} />
+                                <YAxis {...AXIS} width={40} unit="%" />
+                                <Tooltip cursor={{ fill: 'rgba(148, 163, 184, 0.12)' }} formatter={formatPercent} />
+                                <Bar dataKey="discount" name="Discount" {...COLUMN}>
+                                    <LabelList dataKey="discount" position="top" formatter={formatPercent} fill="#64748b" fontSize={11} fontWeight={700} />
+                                    {comparison.map((row) => (
+                                        <Cell key={row.name} fill={row.name === 'This price' ? CHART_COLORS.second : CHART_COLORS.main} />
+                                    ))}
+                                </Bar>
+                            </BarChart>
+                        </ChartCard>
                     </div>
 
-                    {/* AI Recommendation Engine HUD */}
-                    <div className="bg-slate-900 text-white p-6 rounded-[2rem] shadow-xl space-y-4 relative overflow-hidden">
-                        <div className="absolute top-0 right-0 h-40 w-40 bg-primary-500/10 rounded-full blur-3xl pointer-events-none"></div>
-                        <h3 className="text-sm font-black uppercase tracking-widest flex items-center gap-2">
-                            <MdLightbulb className="text-yellow-400" size={18} />
-                            AI Copilot Recommendations
-                        </h3>
-
-                        <div className="space-y-3">
-                            {aiTips.map((tip, idx) => (
-                                <div key={idx} className="flex gap-3 items-start text-xs leading-relaxed text-slate-300">
-                                    <div className="mt-0.5 flex-shrink-0">
-                                        {tip.type === 'error' && <MdCancel className="text-rose-500" size={16} />}
-                                        {tip.type === 'warn' && <MdWarning className="text-amber-500" size={16} />}
-                                        {tip.type === 'success' && <MdCheckCircle className="text-emerald-400" size={16} />}
-                                        {tip.type === 'info' && <MdInfo className="text-primary-400" size={16} />}
-                                    </div>
-                                    <p>{tip.text}</p>
-                                </div>
+                    <div className="bg-white p-6 rounded-[2rem] border border-slate-100 dark:border-slate-800 shadow-sm space-y-4">
+                        <h3 className="text-sm font-black text-slate-900 uppercase tracking-wider">What to check</h3>
+                        <ul className="space-y-3">
+                            {adviceOf(values, result, insights).map((advice) => (
+                                <li key={advice.text} className="flex gap-3 items-start text-sm font-medium text-slate-700">
+                                    <span className="mt-0.5 flex-shrink-0">{ADVICE_ICONS[advice.type]}</span>
+                                    <span>{advice.text}</span>
+                                </li>
                             ))}
-                            {aiTips.length === 0 && (
-                                <p className="text-xs text-slate-500">Configure parameters above to trigger recommendation algorithms.</p>
-                            )}
-                        </div>
+                        </ul>
                     </div>
                 </div>
             </div>
 
-            {/* Bottom Row: Similar Historical Deals & Regional Benchmarks */}
-            <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-                {/* Similar Historical Deals */}
-                <div className="bg-white p-6 rounded-[2rem] border border-slate-100 shadow-sm space-y-4">
-                    <h3 className="text-sm font-black text-slate-900 uppercase tracking-wider">Similar Historical Match List</h3>
-                    <div className="overflow-x-auto">
-                        <table className="w-full text-left text-xs">
-                            <thead className="bg-slate-50/80 text-slate-400 uppercase font-black tracking-widest border-b border-slate-100">
-                                <tr>
-                                    <th className="px-4 py-3">Client</th>
-                                    <th className="px-4 py-3">Deal Value</th>
-                                    <th className="px-4 py-3">Discount Applied</th>
-                                    <th className="px-4 py-3">Outcome</th>
-                                    <th className="px-4 py-3">Closed</th>
-                                </tr>
-                            </thead>
-                            <tbody className="divide-y divide-slate-100 font-medium text-slate-700">
-                                {similarDeals.map((deal, idx) => (
-                                    <tr key={idx} className="hover:bg-slate-50/50 transition-colors">
-                                        <td className="px-4 py-4 font-bold text-slate-900">{deal.client}</td>
-                                        <td className="px-4 py-4">₹{(deal.dealValue).toLocaleString()}</td>
-                                        <td className="px-4 py-4">{deal.discount}%</td>
-                                        <td className="px-4 py-4">
-                                            <span className={`inline-block px-2 py-0.5 rounded text-[10px] font-black ${
-                                                deal.outcome === 'Won' ? 'bg-emerald-50 text-emerald-700 border border-emerald-100' : 'bg-rose-50 text-rose-700 border border-rose-100'
-                                            }`}>
-                                                {deal.outcome}
-                                            </span>
-                                        </td>
-                                        <td className="px-4 py-4 text-slate-400">{deal.date}</td>
+            <div className="grid grid-cols-1 lg:grid-cols-5 gap-6">
+                <div className="bg-white p-6 rounded-[2rem] border border-slate-100 dark:border-slate-800 shadow-sm space-y-4 lg:col-span-3">
+                    <h3 className="text-sm font-black text-slate-900 uppercase tracking-wider">Past quotations of this product</h3>
+                    {insights?.history.length ? (
+                        <div className="overflow-x-auto">
+                            <table className="w-full text-left text-xs whitespace-nowrap">
+                                <thead className="bg-slate-50 text-slate-500 uppercase font-black tracking-widest">
+                                    <tr>
+                                        <th className="px-3 py-3">Customer</th>
+                                        <th className="px-3 py-3 text-right">Qty</th>
+                                        <th className="px-3 py-3 text-right">Rate</th>
+                                        <th className="px-3 py-3 text-right">Discount</th>
+                                        <th className="px-3 py-3">Result</th>
                                     </tr>
-                                ))}
-                            </tbody>
-                        </table>
-                    </div>
-                </div>
-
-                {/* Regional Average Discount Benchmarks */}
-                <div className="bg-white p-6 rounded-[2rem] border border-slate-100 shadow-sm space-y-4">
-                    <div className="flex justify-between items-center">
-                        <h3 className="text-sm font-black text-slate-900 uppercase tracking-wider">Regional Discount Benchmarks</h3>
-                        <span className="text-[10px] text-slate-400 font-bold uppercase tracking-widest flex items-center gap-1">
-                            <MdLocationOn /> Average Discount Applied
-                        </span>
-                    </div>
-
-                    <div className="h-64">
-                        <ResponsiveContainer width="100%" height="100%">
-                            <BarChart data={regionalData}>
-                                <CartesianGrid strokeDasharray="3 3" stroke="#F1F5F9" vertical={false} />
-                                <XAxis dataKey="name" stroke="#94A3B8" fontSize={11} tickLine={false} />
-                                <YAxis stroke="#94A3B8" fontSize={11} tickLine={false} label={{ value: 'Discount %', angle: -90, position: 'insideLeft', style: { fontSize: 10, fill: '#64748B', fontWeight: 700 } }} />
-                                <Tooltip cursor={{ fill: 'rgba(13, 148, 136, 0.03)' }} />
-                                <Bar dataKey="AvgDiscount" fill="#5EEAD4" radius={[6, 6, 0, 0]}>
-                                    {/* Highlight selected region */}
-                                    {regionalData.map((entry, idx) => (
-                                        <Cell 
-                                            key={`cell-${idx}`} 
-                                            fill={entry.name === region ? '#0D9488' : '#5EEAD4'} 
-                                        />
+                                </thead>
+                                <tbody className="divide-y divide-slate-100 font-medium text-slate-700">
+                                    {insights.history.map((row, index) => (
+                                        <tr key={`${row.quotationNo}-${index}`}>
+                                            <td className="px-3 py-3">
+                                                <div className="font-bold text-slate-900 max-w-[14rem] truncate" title={row.customer}>{row.customer || '-'}</div>
+                                                <div className="text-slate-500">{row.quotationNo} • {formatDate(row.date)}</div>
+                                            </td>
+                                            <td className="px-3 py-3 text-right">{row.quantity}</td>
+                                            <td className="px-3 py-3 text-right">{formatMoney(row.rate)}</td>
+                                            <td className="px-3 py-3 text-right">{formatPercent(row.discount)}</td>
+                                            <td className="px-3 py-3">
+                                                <span className={`inline-block px-2 py-0.5 rounded text-[10px] font-black ${row.won ? 'bg-emerald-50 text-emerald-700' : 'bg-rose-50 text-rose-700'}`}>
+                                                    {row.won ? 'Won' : 'Not won'}
+                                                </span>
+                                            </td>
+                                        </tr>
                                     ))}
-                                </Bar>
-                            </BarChart>
-                        </ResponsiveContainer>
-                    </div>
+                                </tbody>
+                            </table>
+                        </div>
+                    ) : (
+                        <NoData className="h-64">
+                            {!insights && loadingText}
+                            {insights && (product ? 'This product has no closed quotation yet.' : 'Choose a product to see its past quotations.')}
+                        </NoData>
+                    )}
                 </div>
+
+                <ChartCard
+                    className="lg:col-span-2"
+                    title="Average discount by state"
+                    note="Closed quotations, by the customer's state"
+                    empty={!insights ? loadingText : closedText || (states.length ? '' : 'The customers of the closed quotations have no state saved.')}
+                >
+                    <BarChart data={states}>
+                        <CartesianGrid {...GRID} />
+                        <XAxis dataKey="state" {...AXIS} />
+                        <YAxis {...AXIS} width={40} unit="%" />
+                        <Tooltip
+                            cursor={{ fill: 'rgba(148, 163, 184, 0.12)' }}
+                            formatter={(value, name, { payload }) => [`${value}% (${payload.won} of ${payload.closed} quotations won)`, name]}
+                        />
+                        <Bar dataKey="averageDiscount" name="Average discount" {...COLUMN}>
+                            {states.map((row) => (
+                                <Cell key={row.state} fill={!state || row.state === state ? CHART_COLORS.main : OTHER_COLOR} />
+                            ))}
+                        </Bar>
+                    </BarChart>
+                </ChartCard>
             </div>
         </div>
     );
