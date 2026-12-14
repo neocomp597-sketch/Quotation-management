@@ -1241,5 +1241,717 @@
     "deployedBy": "Super Admin",
     "deployedAt": "2026-11-19T18:00:00+05:30",
     "isActive": true
+  },
+  {
+    "version": "v6.8.13",
+    "title": "Excel Export on Serial No Transfer, Reporting To from Any Branch",
+    "message": "Release Updates (20 Nov 2026): Serial No Transfer has an Excel export with the Asset count and User count. Employees can be searched by email, and Reporting To lists the employees of every branch.",
+    "releaseNotes": [
+      "Serial No Transfer: Export to Excel, for one or several branches",
+      "Employees: search by name or email",
+      "Reporting To lists employees of every branch, with the branch beside the name"
+    ],
+    "detailedChanges": [
+      {
+        "date": "20.11.2026",
+        "module": "Inventory",
+        "submodule": "Serial No Transfer: Excel Export",
+        "changes": "Serial No List has an Export button. The file holds the serial numbers that match the search and filters on the screen, for one branch or several, and starts with the Total Asset Count and Total User Count. One file can hold up to 50,000 serial numbers; above that, the message says how many match, so the filters can be narrowed."
+      },
+      {
+        "date": "20.11.2026",
+        "module": "Inventory",
+        "submodule": "Serial No Transfer: Product Description",
+        "changes": "The product description shown for a serial number comes from Product Master, so a description corrected there shows on the Serial No List, Transfer History, Customer Activity Log and Branch Transfer."
+      },
+      {
+        "date": "20.11.2026",
+        "module": "Inventory",
+        "submodule": "Serial No Transfer: Branches in Branch Transfer",
+        "changes": "The branch lists and filters of Branch Transfer show only the branches given to your login."
+      },
+      {
+        "date": "20.11.2026",
+        "module": "Employee Master",
+        "submodule": "Employee List: Search by Email",
+        "changes": "The search on the Employees screen finds an employee by name or by email."
+      },
+      {
+        "date": "20.11.2026",
+        "module": "Employee Master",
+        "submodule": "Reporting To: Employees of Every Branch",
+        "changes": "The Reporting To list offers the active employees of every branch, each with the designation, Employee ID and branch, so a manager who sits in another branch can be chosen."
+      },
+      {
+        "date": "20.11.2026",
+        "module": "Authorization",
+        "submodule": "MGR Access: Notice Can Be Folded",
+        "changes": "The notice that says you see only the records of your MGR access has a Collapse button, so a long list of MGR values no longer takes up the top of the screen."
+      }
+    ],
+    "deployedBy": "Super Admin",
+    "deployedAt": "2026-11-20T22:00:00+05:30",
+    "isActive": true
+  },
+  {
+    "version": "v6.8.14",
+    "title": "One Active Service Visit per Ticket, Warranty End Date on a Serial",
+    "message": "Release Updates (21 Nov 2026): A service visit can be scheduled for each ticket of a customer, and the Warranty End Date of a serial number can be changed on its page.",
+    "releaseNotes": [
+      "Service visits: one active visit for each ticket, not one for each customer",
+      "Serial No Transfer: Warranty End Date can be set or changed",
+      "Serial No Transfer export: email, name, Warranty End Date, Remark and MGR 1 to MGR 5 columns"
+    ],
+    "detailedChanges": [
+      {
+        "date": "21.11.2026",
+        "module": "CSM Support",
+        "submodule": "Service Visits: One Active Visit per Ticket",
+        "changes": "A customer with several open tickets can have a visit scheduled for each of them. Before, one active visit for any ticket of the customer stopped the others. A second active visit on the same ticket is still refused: use Reschedule."
+      },
+      {
+        "date": "21.11.2026",
+        "module": "CSM Support",
+        "submodule": "Ticket Details: Complete Visit History",
+        "changes": "The visits listed on a ticket are all the visits of that ticket, also those made from another branch."
+      },
+      {
+        "date": "21.11.2026",
+        "module": "Inventory",
+        "submodule": "Serial No Transfer: Warranty End Date",
+        "changes": "The page of a serial number shows its Invoice Date and Warranty End Date. Users who may modify can set, change or clear the Warranty End Date there. The earlier and new dates are kept in the audit log."
+      },
+      {
+        "date": "21.11.2026",
+        "module": "Inventory",
+        "submodule": "Serial No Transfer: Export Columns",
+        "changes": "The Excel export has the columns Branch, Serial Number, Asset No, Product Code, Product Description, eMail id, Name, Customer Code, Invoice Number, Invoice Date, Warranty End Date, Remark and MGR 1 to MGR 5. Dates are written as DD.MM.YYYY."
+      },
+      {
+        "date": "21.11.2026",
+        "module": "Login",
+        "submodule": "Sign In With the Employee Master Email",
+        "changes": "An employee whose email was changed in Employee Master can sign in with the new email."
+      }
+    ],
+    "deployedBy": "Super Admin",
+    "deployedAt": "2026-11-21T22:30:00+05:30",
+    "isActive": true
+  },
+  {
+    "version": "v6.8.15",
+    "title": "Staff Items Counted in the Employee's Home Branch, Emails Through MSG91",
+    "message": "Release Updates (23 Nov 2026): Serial No Transfer counts the items held by staff in the home branch of the employee, and ARCRM sends its emails through MSG91.",
+    "releaseNotes": [
+      "Serial No Transfer: items held by an employee belong to the employee's home branch",
+      "Asset count and User count follow the same rule",
+      "Emails are sent through MSG91"
+    ],
+    "detailedChanges": [
+      {
+        "date": "23.11.2026",
+        "module": "Inventory",
+        "submodule": "Serial No Transfer: Home Branch of Staff",
+        "changes": "A branch sees the serial numbers it holds and those of its own customers held by another branch. For an employee, \"own\" now means the home branch in Employee Master. Before, it was the branch in which the employee's customer record was first created, so a branch could count the items of other branches' staff. Asset count, User count and the serial number search of Raise Ticket follow the same rule."
+      },
+      {
+        "date": "23.11.2026",
+        "module": "Platform",
+        "submodule": "Emails Through MSG91",
+        "changes": "ARCRM sends its emails through MSG91, with the company's own mail server (SMTP) as the second way. When email is not set up on the server, a password reset no longer says that an email was sent."
+      }
+    ],
+    "deployedBy": "Super Admin",
+    "deployedAt": "2026-11-23T23:30:00+05:30",
+    "isActive": true
+  },
+  {
+    "version": "v6.8.16",
+    "title": "Administrators Can Set Their Own Permissions, MGR Filters on the Activity Log",
+    "message": "Release Updates (24 Nov 2026): Administrators can change their own individual permissions, and Customer Activity Log can be filtered by MGR 1 to MGR 5.",
+    "releaseNotes": [
+      "Authorization: administrators can change their own individual permissions",
+      "Customer Activity Log: MGR 1 to MGR 5 filters"
+    ],
+    "detailedChanges": [
+      {
+        "date": "24.11.2026",
+        "module": "Authorization",
+        "submodule": "Team Users: An Administrator's Own Permissions",
+        "changes": "An administrator can change their own individual permissions in Authorization > Team Users. Users who were only given access to Authorization still cannot change their own permissions or those of an administrator."
+      },
+      {
+        "date": "24.11.2026",
+        "module": "Inventory",
+        "submodule": "Customer Activity Log: MGR Filters",
+        "changes": "The Filters fold of Customer Activity Log has MGR 1 to MGR 5. The MGR values are no longer repeated under the product on every row."
+      }
+    ],
+    "deployedBy": "Super Admin",
+    "deployedAt": "2026-11-24T20:15:00+05:30",
+    "isActive": true
+  },
+  {
+    "version": "v6.8.17",
+    "title": "Email When an Asset Is Assigned, Product Details Found by Product Code",
+    "message": "Release Updates (25 Nov 2026): An employee gets an email when an asset is assigned to them, and serial numbers without a product link take their details from Product Master by product code.",
+    "releaseNotes": [
+      "Employees get an email when an asset is assigned or transferred to them",
+      "The password reset email has its own layout, with the link and how long it is valid",
+      "Serial numbers with only a product code show the Product Master description",
+      "Editing an Invoice Bulk Upload entry of another branch no longer gives an error"
+    ],
+    "detailedChanges": [
+      {
+        "date": "25.11.2026",
+        "module": "Employee Master",
+        "submodule": "Assign Asset: Email to the Employee",
+        "changes": "When an asset is assigned or transferred to an employee in Employee Master, the employee gets an email with the asset, Asset No, product code, serial number, date and who assigned it. This works when MSG91 is set up on the server."
+      },
+      {
+        "date": "25.11.2026",
+        "module": "Login",
+        "submodule": "Forgot Password: Reset Email",
+        "changes": "The password reset email has its own layout, with the user's name, the reset link and the time for which the link is valid (1 hour)."
+      },
+      {
+        "date": "25.11.2026",
+        "module": "Inventory",
+        "submodule": "Serial No Transfer: Products Matched by Code",
+        "changes": "Some older serial numbers have a product code but no link to Product Master. They now show the description of the product with that code, and its MGR values in the export. Capitals and spaces in the code do not matter."
+      },
+      {
+        "date": "25.11.2026",
+        "module": "Inventory",
+        "submodule": "Invoice Bulk Upload: Edit Entry of Another Branch",
+        "changes": "Saving an edited entry that belongs to another branch than the one selected at the top of the screen ended in an error. It is now saved and shown."
+      },
+      {
+        "date": "25.11.2026",
+        "module": "Inventory",
+        "submodule": "Invoice Bulk Upload: Filters Start Closed",
+        "changes": "The Filters fold is closed each time the screen opens. The button still shows how many filters are in use."
+      }
+    ],
+    "deployedBy": "Super Admin",
+    "deployedAt": "2026-11-25T22:35:00+05:30",
+    "isActive": true
+  },
+  {
+    "version": "v6.8.18",
+    "title": "Service Visits: Open Visits First and Search; MGR Filters on Serial No Transfer",
+    "message": "Release Updates (28 Nov 2026): Field Service Visits opens with the visits still to be done and has a search. Serial No List and Transfer History can again be filtered by MGR 1 to MGR 5.",
+    "releaseNotes": [
+      "Field Service Visits: Open, Closed and All, with a count on each",
+      "Field Service Visits: search by ticket, customer, serial number, engineer and more",
+      "Serial No List and Transfer History: MGR 1 to MGR 5 filters",
+      "Tickets Register: the chosen status stays when you come back to the list"
+    ],
+    "detailedChanges": [
+      {
+        "date": "28.11.2026",
+        "module": "CSM Support",
+        "submodule": "Service Visits: Open, Closed and All",
+        "changes": "Field Service Visits shows the open visits first. A visit is closed when it is Completed or Cancelled, or when its ticket is Closed, Resolved or Cancelled. Buttons with counts lead to the Closed visits and to All."
+      },
+      {
+        "date": "28.11.2026",
+        "module": "CSM Support",
+        "submodule": "Service Visits: Search",
+        "changes": "One search box looks in the visit number, status, billing, ticket number, subject, customer, invoice, serial number, pincode, engineer, branch, scheduled date and visit report. With several words, each of them must match."
+      },
+      {
+        "date": "28.11.2026",
+        "module": "CSM Support",
+        "submodule": "Tickets Register: Status Filter Is Kept",
+        "changes": "The chosen status stays in place when you change tabs, raise a ticket or come back from a ticket's details."
+      },
+      {
+        "date": "28.11.2026",
+        "module": "Inventory",
+        "submodule": "Serial No Transfer: MGR Filters",
+        "changes": "MGR 1 to MGR 5 are back in the Filters fold of Serial No List and Transfer History, and the Excel export of Serial No List follows them. A user with MGR access is offered only the values of that access."
+      },
+      {
+        "date": "28.11.2026",
+        "module": "Platform",
+        "submodule": "Landing Page",
+        "changes": "The \"New: AI-Powered Product Categorization\" label has been removed from the top of the public page."
+      }
+    ],
+    "deployedBy": "Super Admin",
+    "deployedAt": "2026-11-28T20:00:00+05:30",
+    "isActive": true
+  },
+  {
+    "version": "v6.9.0",
+    "title": "My Assets, Manager Assets and My Team Assets; Favourites; New Phone Menu",
+    "message": "Release Updates (29 Nov 2026): Each user can see the company items they hold, managers see those of their team, menu items can be starred as Favourites, and the phone has a new menu. Screens open faster and you stay signed in until you sign out.",
+    "releaseNotes": [
+      "My Assets, Manager Assets and My Team Assets",
+      "Favourites: star a menu item to keep it at the top",
+      "Phone menu with search, icon tiles and sections that close",
+      "You stay signed in until you sign out",
+      "Faster Tickets Register, CSM Dashboard and Serial No List"
+    ],
+    "detailedChanges": [
+      {
+        "date": "29.11.2026",
+        "module": "Inventory",
+        "submodule": "Own Assets: My Assets, Manager Assets and My Team Assets",
+        "changes": "My Assets lists the company items given to you, such as laptops. Manager Assets lists those of your reporting manager, and My Team Assets those of everyone who reports to you, at every level. View opens the history of the item, and Raise ticket opens New Ticket with the serial number filled in. With permission, Add asset gives an item that is in stock, Edit changes the Asset No or hands the item to someone else, and Take back returns it to stock. Each list has its own switch in Authorization; at the start, only administrators can add, edit and take back."
+      },
+      {
+        "date": "29.11.2026",
+        "module": "Navigation",
+        "submodule": "Favourites in the Menu",
+        "changes": "Press the star beside a menu item to keep it in Favourites at the top of the menu. Favourites are saved with your login, up to 30, so they are the same on every device."
+      },
+      {
+        "date": "29.11.2026",
+        "module": "Navigation",
+        "submodule": "Phone Menu",
+        "changes": "On a phone the menu opens as a panel with a search box, buttons that jump to a section, and each section as a grid of icon tiles. Tap the title of a section to close or open it; your choice is remembered on the phone. The menu on computers is unchanged."
+      },
+      {
+        "date": "29.11.2026",
+        "module": "Login",
+        "submodule": "Signed In Until You Sign Out",
+        "changes": "A login no longer ends after 30 days. It lasts until you sign out, log out of all devices, or the account is deactivated."
+      },
+      {
+        "date": "29.11.2026",
+        "module": "Platform",
+        "submodule": "Faster Screens",
+        "changes": "CSM Dashboard, Tickets Register, Serial No List, the Invoice Bulk Upload status cards, notifications and the employee lists ask the server for less and load faster."
+      },
+      {
+        "date": "29.11.2026",
+        "module": "Security",
+        "submodule": "Live Updates Within the Company",
+        "changes": "When a record changes, only the signed-in users of that company are told to refresh, and the message does not hold the record itself. Many changes at once refresh a screen once instead of many times."
+      },
+      {
+        "date": "29.11.2026",
+        "module": "Platform",
+        "submodule": "Messages at the Bottom of the Screen",
+        "changes": "Messages such as \"Saved\" and error messages appear at the bottom centre of the screen, where they no longer cover the buttons at the top."
+      }
+    ],
+    "deployedBy": "Super Admin",
+    "deployedAt": "2026-11-29T10:10:00+05:30",
+    "isActive": true
+  },
+  {
+    "version": "v6.9.1",
+    "title": "Reporting To (Main) and (Sub), Created By on the Tickets Register",
+    "message": "Release Updates (30 Nov 2026): An employee can have a main and a sub reporting manager, and the Tickets Register shows who raised each ticket.",
+    "releaseNotes": [
+      "Employee Master: Reporting To (Main) and Reporting To (Sub)",
+      "Reporting To stays after saving when the manager is in another branch",
+      "Tickets Register: Created By column, in the export and the search too",
+      "Manual tickets can be raised in a company that has no priorities yet"
+    ],
+    "detailedChanges": [
+      {
+        "date": "30.11.2026",
+        "module": "Employee Master",
+        "submodule": "Reporting To (Main) and Reporting To (Sub)",
+        "changes": "An employee can have two reporting managers. Both see the employee's tickets in My Team Tickets."
+      },
+      {
+        "date": "30.11.2026",
+        "module": "Employee Master",
+        "submodule": "Reporting To Is Kept After Saving",
+        "changes": "A manager from another branch than the one selected showed as None after saving, and saving once more removed the manager. The manager is now shown and kept, whatever the branch."
+      },
+      {
+        "date": "30.11.2026",
+        "module": "CSM Support",
+        "submodule": "Tickets Register: Created By",
+        "changes": "The list shows Created By, the person who raised the ticket, in place of Engineer. The export has a Created By column and the search finds tickets by that name."
+      },
+      {
+        "date": "30.11.2026",
+        "module": "CSM Support",
+        "submodule": "Manual Ticket: Missing Priority",
+        "changes": "In a company with no priorities set up, a manual ticket could not be saved. The chosen priority is now added with the ticket, with standard response and resolution hours: Low 24 and 72, Medium 8 and 48, High 4 and 24, Critical 1 and 4."
+      }
+    ],
+    "deployedBy": "Super Admin",
+    "deployedAt": "2026-11-30T18:30:00+05:30",
+    "isActive": true
+  },
+  {
+    "version": "v6.9.2",
+    "title": "MGR Asset Dashboard, Customers in Use Are Not Deleted",
+    "message": "Release Updates (1 Dec 2026): A new dashboard counts the serial numbers of each MGR value and product. Customer Master keeps customers that are still in use, and Serial No Transfer finds employees of every branch.",
+    "releaseNotes": [
+      "MGR Asset Dashboard: serial numbers by MGR 1 to MGR 5 and by product",
+      "Customer Master: employees and customers still in use are not deleted",
+      "Serial No Transfer: employees of every branch can be chosen",
+      "New companies can no longer be registered from the public pages"
+    ],
+    "detailedChanges": [
+      {
+        "date": "01.12.2026",
+        "module": "Inventory",
+        "submodule": "MGR Asset Dashboard",
+        "changes": "Five cards, MGR 1 to MGR 5. Choosing one lists its values from Product Master, each with its products, the number of serial numbers beside every product, and a total. The counts follow the branch at the top of the screen, your MGR access and the status filter. The screen has its own switch in Authorization."
+      },
+      {
+        "date": "01.12.2026",
+        "module": "Inventory",
+        "submodule": "Serial No Transfer: Employees of Every Branch",
+        "changes": "When transferring a serial number or adding a past entry, employees of every branch can be found by name, Employee ID, external code or email, with their home branch beside the name. Before, only the working branch was searched, so an item could go to another record of the same name and not show in the employee's My Assets. Other customers are still found only in the working branch."
+      },
+      {
+        "date": "01.12.2026",
+        "module": "Master Management",
+        "submodule": "Customer Master: Customers in Use Are Kept",
+        "changes": "Delete and bulk delete no longer remove a customer that is an employee's own record, or that serial numbers, transfers or tickets still use in any branch. Bulk delete removes the others and lists which were kept and why. Every deleted customer is first saved in full in the audit log."
+      },
+      {
+        "date": "01.12.2026",
+        "module": "Login",
+        "submodule": "Register a Company Removed",
+        "changes": "The public page for registering a new company has been removed, and its buttons open Sign In. Logins are created inside the company, in Employee Master or Authorization > Team Users."
+      }
+    ],
+    "deployedBy": "Super Admin",
+    "deployedAt": "2026-12-01T20:35:00+05:30",
+    "isActive": true
+  },
+  {
+    "version": "v6.9.3",
+    "title": "Asset Screens Moved to Inventory, Ticket Priority Changed From the List",
+    "message": "Release Updates (2 Dec 2026): Invoice Bulk Upload, Serial No Transfer and the asset screens are in the Inventory menu. The priority of a ticket can be changed in the Tickets Register.",
+    "releaseNotes": [
+      "Inventory menu: Invoice Bulk Upload, Serial No Transfer, MGR Asset Dashboard and the Own Assets lists",
+      "Tickets Register: click the priority badge to change it",
+      "Customer Master no longer lists employees"
+    ],
+    "detailedChanges": [
+      {
+        "date": "02.12.2026",
+        "module": "Inventory",
+        "submodule": "Asset Screens in the Inventory Menu",
+        "changes": "Invoice Bulk Upload, Serial No Transfer, MGR Asset Dashboard, Manager Assets, My Assets and My Team Assets have moved from the Quotations menu to the Inventory menu, and Invoice Bulk Upload, Serial No Transfer and MGR Asset Dashboard also to the Inventory group in Authorization. Nobody's access has changed."
+      },
+      {
+        "date": "02.12.2026",
+        "module": "CSM Support",
+        "submodule": "Tickets Register: Change the Priority",
+        "changes": "Users who may modify tickets can click the priority badge in the list and choose another priority. The response and resolution deadlines are worked out again from the time the ticket was raised, and the change is written in the ticket's timeline."
+      },
+      {
+        "date": "02.12.2026",
+        "module": "Master Management",
+        "submodule": "Customer Master: Employees Not Listed",
+        "changes": "Each employee has a customer record that holds their assets. These records no longer appear in Customer Master or its export. They are still there for My Assets, Serial No Transfer and Invoice Bulk Upload."
+      }
+    ],
+    "deployedBy": "Super Admin",
+    "deployedAt": "2026-12-02T23:25:00+05:30",
+    "isActive": true
+  },
+  {
+    "version": "v6.9.4",
+    "title": "Ticket Search While Typing",
+    "message": "Release Updates (3 Dec 2026): The Tickets Register searches while you type, and a finished import no longer shows a false warning.",
+    "releaseNotes": [
+      "Tickets Register: the list follows the search as you type",
+      "Imports: no \"connection dropped\" warning when every row was imported"
+    ],
+    "detailedChanges": [
+      {
+        "date": "03.12.2026",
+        "module": "CSM Support",
+        "submodule": "Tickets Register: Search While Typing",
+        "changes": "The list follows the search box after a short pause and starts again from page 1. Before, the old list stayed on the screen until Enter was pressed."
+      },
+      {
+        "date": "03.12.2026",
+        "module": "Platform",
+        "submodule": "Imports: False Warning Removed",
+        "changes": "When the connection dropped during an import but every row had been imported, a red \"connection dropped\" warning was shown beside \"Your import is complete\". The warning now appears only when something is really missing."
+      }
+    ],
+    "deployedBy": "Super Admin",
+    "deployedAt": "2026-12-03T11:35:00+05:30",
+    "isActive": true
+  },
+  {
+    "version": "v6.9.5",
+    "title": "Total and Closed on CSM Analytics, 50 to 200 Rows on Serial No Transfer",
+    "message": "Release Updates (4 Dec 2026): CSM Analytics has Total and Closed cards that agree with the Tickets Register, and the Serial No Transfer lists show up to 200 rows with headings that stay in view.",
+    "releaseNotes": [
+      "CSM Analytics: Total and Closed cards",
+      "Tickets Register: \"Closed Tickets (Resolved + Closed)\" in the status filter",
+      "Serial No Transfer: 50, 100 or 200 rows on a page, and headings that stay in view",
+      "Own Assets lists show the Current User"
+    ],
+    "detailedChanges": [
+      {
+        "date": "04.12.2026",
+        "module": "CSM Support",
+        "submodule": "CSM Analytics: Total and Closed",
+        "changes": "Total counts every ticket of the period, whatever its status, the same as All Statuses and the export in the Tickets Register. Closed counts Resolved and Closed tickets and opens them in the register, where the status filter has the new choice \"Closed Tickets (Resolved + Closed)\". Both are in the Excel export of the dashboard."
+      },
+      {
+        "date": "04.12.2026",
+        "module": "Inventory",
+        "submodule": "Own Assets: Current User",
+        "changes": "My Assets, Manager Assets and My Team Assets show who holds each item: employee code and name, with the email below, and a mark when the person is inactive or has left."
+      },
+      {
+        "date": "04.12.2026",
+        "module": "Inventory",
+        "submodule": "Serial No Transfer: Rows per Page",
+        "changes": "Serial No List, Transfer History and Customer Activity Log show 50 rows on a page instead of 20, and 100 or 200 can be chosen below the list."
+      },
+      {
+        "date": "04.12.2026",
+        "module": "Inventory",
+        "submodule": "Serial No Transfer: Headings Stay in View",
+        "changes": "The column headings of Serial No List, Transfer History, Customer Activity Log and Branch Transfer stay in view while you scroll the list."
+      },
+      {
+        "date": "04.12.2026",
+        "module": "Inventory",
+        "submodule": "Serial No Transfer: Deleted Employees Not Offered",
+        "changes": "An employee who was deleted is no longer offered when choosing an existing customer. Their tickets and history are kept."
+      },
+      {
+        "date": "04.12.2026",
+        "module": "Inventory",
+        "submodule": "Serial No Transfer: What the Export Holds",
+        "changes": "The export window says that only the serial numbers matching the search and filters are exported, shows how many there are, and starts with the branches of the list ticked."
+      }
+    ],
+    "deployedBy": "Super Admin",
+    "deployedAt": "2026-12-04T18:40:00+05:30",
+    "isActive": true
+  },
+  {
+    "version": "v6.9.6",
+    "title": "My Profile With Leaves and Documents, Team Member Filter, Several Tickets per Serial",
+    "message": "Release Updates (7 Dec 2026): My Profile holds your details, leaves and documents. Managers can see the tickets of one team member, and a serial number can have more than one open ticket.",
+    "releaseNotes": [
+      "My Profile: details and photo, leaves and documents",
+      "My Team Tickets: Team Member filter",
+      "Raise Ticket: more than one open ticket for a serial number, and sections that fold",
+      "Tickets Register opens with the open tickets and has page buttons",
+      "Raise Ticket from Serial No Transfer"
+    ],
+    "detailedChanges": [
+      {
+        "date": "07.12.2026",
+        "module": "Employee Master",
+        "submodule": "My Profile",
+        "changes": "My Profile, in the menu under your name, shows your details and photo. In Leaves you apply for leave (Sundays are not counted), see your yearly balance of each type, and cancel a request that is still pending. Two leaves cannot overlap. Your reporting manager approves or rejects it under Team leave requests. My Documents keeps your own PDF, image and Word files, up to 1.5 MB each, which only you can download."
+      },
+      {
+        "date": "07.12.2026",
+        "module": "CSM Support",
+        "submodule": "My Team Tickets: Team Member",
+        "changes": "A Team Member list holds the people who report to you. Choosing one shows the tickets raised by or assigned to that person."
+      },
+      {
+        "date": "07.12.2026",
+        "module": "CSM Support",
+        "submodule": "Raise Ticket: Several Tickets for One Serial Number",
+        "changes": "A serial number that has an open ticket can get another one, for a different complaint. Each ticket is scheduled, visited and closed on its own."
+      },
+      {
+        "date": "07.12.2026",
+        "module": "CSM Support",
+        "submodule": "Raise Ticket: Sections That Fold",
+        "changes": "Asset Information, and the section with branch, contact, priority and complaint, start folded, so the form is shorter. When a required field is empty, its section opens by itself."
+      },
+      {
+        "date": "07.12.2026",
+        "module": "CSM Support",
+        "submodule": "Tickets Register: Open Tickets First",
+        "changes": "The list opens with the tickets that are still open. Choose All Statuses to see the rest; that choice is kept. The cards of the dashboards still open the tickets they counted."
+      },
+      {
+        "date": "07.12.2026",
+        "module": "CSM Support",
+        "submodule": "Tickets Register: Product Name and Page Buttons",
+        "changes": "The list shows Product Name in place of Invoice No. Previous and Next buttons are below the list, with 10, 25, 50 or 100 tickets on a page. Before, only the first page could be seen."
+      },
+      {
+        "date": "07.12.2026",
+        "module": "Inventory",
+        "submodule": "Serial No Transfer: Raise Ticket",
+        "changes": "The actions of the Serial No List include Raise Ticket, which opens New Ticket with the serial number filled in."
+      },
+      {
+        "date": "07.12.2026",
+        "module": "Inventory",
+        "submodule": "Own Assets: New List",
+        "changes": "My Assets, Manager Assets and My Team Assets show Sr No, Serial No, Product, Branch, Current User and Action, in the same style as the Serial No List: the product code in bold with the description below it."
+      },
+      {
+        "date": "07.12.2026",
+        "module": "Employee Master",
+        "submodule": "Employees: Branch Buttons",
+        "changes": "The Employees screen has a button for each of your branches. Press one or several to see the employees of those branches together."
+      },
+      {
+        "date": "07.12.2026",
+        "module": "Platform",
+        "submodule": "Landing Page on Phones",
+        "changes": "The four figures below the picture of the public page are set two by two on a phone and no longer run off the screen."
+      }
+    ],
+    "deployedBy": "Super Admin",
+    "deployedAt": "2026-12-07T23:05:00+05:30",
+    "isActive": true
+  },
+  {
+    "version": "v6.9.7",
+    "title": "Tickets Register Report 2 With Sorting, Discom to Section Masters",
+    "message": "Release Updates (9 Dec 2026): The Tickets Register has a second report that can be sorted and shows how long a ticket is pending. Discom, Circle, Division, Sub Division and Section are new masters, and the first four can be chosen on a ticket.",
+    "releaseNotes": [
+      "Tickets Register: Report 1 as before, Report 2 with sorting, creation date and days pending",
+      "My Team Tickets: tickets of the team in every branch",
+      "CSM Config: Discom, Circle, Division, Sub Division and Section masters with Excel import",
+      "New Ticket: Discom, Circle, Division and Sub Division"
+    ],
+    "detailedChanges": [
+      {
+        "date": "09.12.2026",
+        "module": "CSM Support",
+        "submodule": "Tickets Register: Report 1 and Report 2",
+        "changes": "Report 1 is the list as it was. In Report 2, click a column heading to sort by it, and once more to turn the order around. Under the ticket number it shows the date the ticket was raised and for how many days it is pending, amber from 3 days and red after 7. Below the customer it shows the email instead of the phone number and PIN."
+      },
+      {
+        "date": "09.12.2026",
+        "module": "CSM Support",
+        "submodule": "My Team Tickets: Every Branch",
+        "changes": "A manager sees the tickets of their team in every branch. A ticket of a branch in which the manager does not work opens for viewing only. Each tab of the register has a Branch filter."
+      },
+      {
+        "date": "09.12.2026",
+        "module": "CSM Support",
+        "submodule": "Tickets Register: Filters",
+        "changes": "The Customer filter and the contact lists are in order from A to Z, and in My Team Tickets the Customer filter covers every branch. The search box keeps its width; filters that do not fit move to the next line."
+      },
+      {
+        "date": "09.12.2026",
+        "module": "CSM Support",
+        "submodule": "CSM Config: Discom, Circle, Division, Sub Division and Section",
+        "changes": "Five new lists, each entry placed under one of the level above. Entries can be added one by one, or with an Excel file in which each row holds the whole line from Discom to Section, with a preview before saving."
+      },
+      {
+        "date": "09.12.2026",
+        "module": "CSM Support",
+        "submodule": "New Ticket: Discom to Sub Division",
+        "changes": "New Ticket has the dropdowns Discom, Circle, Division and Sub Division; each offers only the entries under the one chosen above it. They are shown on the ticket and in the export."
+      }
+    ],
+    "deployedBy": "Super Admin",
+    "deployedAt": "2026-12-09T17:15:00+05:30",
+    "isActive": true
+  },
+  {
+    "version": "v6.9.8",
+    "title": "Raise Ticket for a Serial Number of Another of Your Branches",
+    "message": "Release Updates (10 Dec 2026): A ticket can be raised for a serial number saved in another branch you work in, without changing the branch first.",
+    "releaseNotes": [
+      "Raise Ticket finds serial numbers of all your branches",
+      "The ticket is saved in the branch of the serial number"
+    ],
+    "detailedChanges": [
+      {
+        "date": "10.12.2026",
+        "module": "CSM Support",
+        "submodule": "Raise Ticket: Serial Numbers of Your Other Branches",
+        "changes": "When the serial number is saved in another branch that you have access to, its details are found and filled in, with the contacts and invoices of that branch. The ticket is raised in the branch of the serial number. Before, the branch at the top of the screen had to be changed first, or the ticket ended in an error."
+      }
+    ],
+    "deployedBy": "Super Admin",
+    "deployedAt": "2026-12-10T23:15:00+05:30",
+    "isActive": true
+  },
+  {
+    "version": "v6.10.0",
+    "title": "Help With a User Manual for Each Module",
+    "message": "Release Updates (12 Dec 2026): Help, below Settings, holds a PDF user manual for each module. Employees of your other branches can be opened, edited and deleted from the list.",
+    "releaseNotes": [
+      "Help: a PDF user manual for each of the 16 modules",
+      "Administrators can upload their own manuals",
+      "Employees of your other branches can be opened, edited and deleted from the list"
+    ],
+    "detailedChanges": [
+      {
+        "date": "12.12.2026",
+        "module": "Platform",
+        "submodule": "Help: User Manuals",
+        "changes": "Help is in the menu under your name, below Settings, and in the side menu. It holds a PDF user manual for each of the 16 modules, to open or download. You see the manuals of the modules you can open."
+      },
+      {
+        "date": "12.12.2026",
+        "module": "Platform",
+        "submodule": "Help: Manuals of Your Company",
+        "changes": "An administrator can upload a PDF of up to 15 MB for a module, delete a manual for the company, and bring a supplied manual back."
+      },
+      {
+        "date": "12.12.2026",
+        "module": "Employee Master",
+        "submodule": "Employees of Your Other Branches",
+        "changes": "The Employees screen can list several of your branches at once, but opening, editing, transferring or deleting an employee of another branch than the one at the top of the screen answered \"Employee not found\". These now work for every branch you have access to, and so does the salary."
+      }
+    ],
+    "deployedBy": "Super Admin",
+    "deployedAt": "2026-12-12T21:10:00+05:30",
+    "isActive": true
+  },
+  {
+    "version": "v6.10.1",
+    "title": "Analytics From Your Own Records, My Team Tickets for Every Product",
+    "message": "Release Updates (14 Dec 2026): Revenue Analytics, AI Pricing Insights, Customer Analytics and Customer 360 show figures from your company's own records. A reporting manager sees all tickets of their team.",
+    "releaseNotes": [
+      "Analytics screens show your own records instead of example figures",
+      "A figure with no records behind it shows \"-\" and the reason",
+      "My Team Tickets: a manager sees all tickets of their team, whatever the product"
+    ],
+    "detailedChanges": [
+      {
+        "date": "14.12.2026",
+        "module": "Reports",
+        "submodule": "Revenue Analytics and AI Pricing Insights",
+        "changes": "Revenue Analytics is worked out from the invoices and quotations of the last 12 months. AI Pricing Insights shows the win rate and average discounts of your closed quotations; a win rate needs at least 5 of them. Example figures have been removed. A figure with no records behind it shows \"-\" and says what is missing."
+      },
+      {
+        "date": "14.12.2026",
+        "module": "Reports",
+        "submodule": "Customer Analytics",
+        "changes": "The cards, lists and charts come from your invoices, enquiries, tickets and customer records. Employees are not counted as customers. The Customer Code column and the export now hold the code, where they held the name, and the search finds a customer by it."
+      },
+      {
+        "date": "14.12.2026",
+        "module": "Reports",
+        "submodule": "Customer 360",
+        "changes": "Customer 360 shows the customer's real deals, what the health score is made of, and the invoices of each month."
+      },
+      {
+        "date": "14.12.2026",
+        "module": "CSM Support",
+        "submodule": "My Team Tickets: Every Ticket of the Team",
+        "changes": "A reporting manager sees all tickets raised by or assigned to the people who report to them, also when the manager's own MGR access is limited to certain products. This holds for the Tickets Register, the dashboards, the ticket details and the visits. Tickets of other people stay limited to the MGR access."
+      },
+      {
+        "date": "14.12.2026",
+        "module": "CSM Support",
+        "submodule": "My Team Tickets: Missing Team Members",
+        "changes": "Team members whose login has another email than Employee Master were missing from their manager's team. They are now found by the link between the login and the employee, for Reporting To (Main) and (Sub), at every level."
+      }
+    ],
+    "deployedBy": "Super Admin",
+    "deployedAt": "2026-12-14T16:04:00+05:30",
+    "isActive": true
   }
 ]
