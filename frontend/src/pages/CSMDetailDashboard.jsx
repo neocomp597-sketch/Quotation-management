@@ -103,10 +103,6 @@ const CSMDetailDashboard = () => {
 
     useEffect(() => {
         loadStats();
-        window.addEventListener('onCsmDataSeeded', loadStats);
-        return () => {
-            window.removeEventListener('onCsmDataSeeded', loadStats);
-        };
     }, [loadStats]);
 
     const statusData = stats?.statusBreakdown || [];
