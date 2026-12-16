@@ -805,7 +805,9 @@ const startBackgroundServices = async () => {
       },
       { upsert: true, returnDocument: "after", setDefaultsOnInsert: true }
     );
-    // Releases from v6.1.1 on are kept as data: add new ones to config/releaseNotes.json.
+    // Releases from v6.1.1 on are kept as data in config/releaseNotes.json.
+    // Changes after v6.10.1 fill Daily CRM Changes Update by themselves, from the commits
+    // (services/changeLogSync.js); a release added here also opens the "System Updated!" popup.
     for (const release of require("./config/releaseNotes.json")) {
       await SystemUpdate.findOneAndUpdate(
         { version: release.version },
@@ -816,6 +818,7 @@ const startBackgroundServices = async () => {
   } catch (err) {
     console.error("[Release Seed Error] Failed to seed system update:", err.message);
   }
+  require("./services/changeLogSync").startChangeLogSync();
 
   // Database Migration for 'Sept' month entries
   try {

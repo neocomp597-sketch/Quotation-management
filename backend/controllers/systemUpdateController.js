@@ -180,11 +180,13 @@ exports.getAllUpdates = async (req, res) => {
 };
 
 /**
- * Returns the most recent system update.
+ * Returns the most recent system update that was written for the users: it opens the "System
+ * Updated!" popup and the bell notice. The releases made from commits (source "git") only fill
+ * the log, or every push would interrupt every user.
  */
 exports.getLatestUpdate = async (req, res) => {
     try {
-        const latest = await SystemUpdate.findOne({ isActive: true })
+        const latest = await SystemUpdate.findOne({ isActive: true, source: { $ne: 'git' } })
             .sort({ deployedAt: -1 })
             .lean();
             
