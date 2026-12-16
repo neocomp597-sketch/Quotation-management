@@ -602,6 +602,28 @@ exports.getVisibleTicketsFilter = async (user) => (
 );
 
 /**
+ * The service visits the user sees (Service Visits, Visit Planner, a visit's check-in, check-out
+ * and reschedule): null for admins and managers (every visit of the branch), otherwise the visits of
+ * the tickets they see in the register (raised by or assigned to them or anyone reporting to them),
+ * and the visits whose engineer is they or one of their team (client, 2026-12-16: an employee saw
+ * every visit of the branch).
+ */
+exports.getVisibleVisitsCondition = async (user) => {
+    if (isAdminOrManagerUser(user)) return null;
+    const hierarchyInfo = await getHierarchyUserAndStaffIds(user);
+    const ticketIds = await Ticket.find({ companyId: user?.companyId, ...hierarchyTicketCondition(hierarchyInfo) })
+        .setOptions(CROSS_BRANCH)
+        .distinct('_id');
+    const engineerIds = [...hierarchyInfo.selfEngineerIds, ...hierarchyInfo.teamEngineerIds];
+    return {
+        $or: [
+            { ticketId: { $in: ticketIds } },
+            ...(engineerIds.length ? [{ engineerId: { $in: engineerIds } }] : [])
+        ]
+    };
+};
+
+/**
  * MGR access (Authorization > MGR Access) on the Customer Service dashboards, register, ticket
  * details and visits: a user limited to some MGR values sees the tickets of those products, plus,
  * whatever the product, the tickets raised by or assigned to them or anyone reporting to them (their
@@ -703,24 +725,43 @@ exports.getTickets = (req, res) => {
     return listTickets(req, res);
 };
 
+const NOT_IN_PROCESS = ['Closed', 'Cancelled', 'Resolved'];
+const STATUS_GROUPS = {
+    open_tickets: { status: { $nin: NOT_IN_PROCESS } },
+    'Open Tickets': { status: { $nin: NOT_IN_PROCESS } },
+    closed_tickets: { status: { $in: ['Resolved', 'Closed'] } },
+};
+
+/**
+ * The Status filter of the register (?status=), several at once separated by commas (client,
+ * 2026-12-16): "Open Tickets (In Process)" and "Closed Tickets" groups and single statuses, a ticket
+ * matching any of them. null for all statuses.
+ */
+const statusCondition = (raw) => {
+    const picked = [...new Set(String(raw || '').split(',').map((value) => value.trim()).filter(Boolean))];
+    if (!picked.length || picked.includes('all')) return null;
+    const statuses = picked.filter((value) => !STATUS_GROUPS[value]);
+    const conditions = [
+        ...picked.filter((value) => STATUS_GROUPS[value]).map((value) => STATUS_GROUPS[value]),
+        ...(statuses.length ? [{ status: statuses.length === 1 ? statuses[0] : { $in: statuses } }] : []),
+    ];
+    return conditions.length === 1 ? conditions[0] : { $or: conditions };
+};
+exports.statusCondition = statusCondition;
+
 const listTickets = async (req, res) => {
     try {
         const companyId = req.user?.companyId;
         const filter = { companyId };
 
         if (req.query.customerId) filter.customerId = req.query.customerId;
-        if (req.query.status === 'open_tickets' || req.query.status === 'Open Tickets') {
-            filter.status = { $nin: ['Closed', 'Cancelled', 'Resolved'] };
-        } else if (req.query.status === 'closed_tickets') {
-            filter.status = { $in: ['Resolved', 'Closed'] };
-        } else if (req.query.status) {
-            filter.status = req.query.status;
-        }
+        const pickedStatus = statusCondition(req.query.status);
+        if (pickedStatus?.status) filter.status = pickedStatus.status;
         if (req.query.priorityId) filter.priorityId = req.query.priorityId;
         if (req.query.unassigned === 'true') {
             filter.assignedEngineerId = null;
             // Same tickets as the dashboard's Unassigned card: still open, nobody assigned.
-            if (!filter.status) {
+            if (!pickedStatus && !filter.status) {
                 filter.status = { $nin: ['Resolved', 'Closed', 'Cancelled'] };
             }
         }
@@ -737,7 +778,7 @@ const listTickets = async (req, res) => {
         }
         if (req.query.slaBreached === 'true') {
             filter.slaResolutionDue = { $lt: new Date() };
-            if (!filter.status) {
+            if (!pickedStatus && !filter.status) {
                 filter.status = { $nin: ['Closed', 'Cancelled'] };
             }
         }
@@ -751,7 +792,7 @@ const listTickets = async (req, res) => {
                 startOfYesterday.setDate(startOfYesterday.getDate() - 1);
                 filter.resolvedAt = { $gte: startOfYesterday, $lt: startOfToday };
             }
-            if (!filter.status) {
+            if (!pickedStatus && !filter.status) {
                 filter.status = { $in: ['Resolved', 'Closed'] };
             }
         }
@@ -766,6 +807,8 @@ const listTickets = async (req, res) => {
             getHierarchyUserAndStaffIds(req.user)
         ]);
         const andConditions = [];
+        // Several status groups picked: a ticket of any of them.
+        if (pickedStatus?.$or) andConditions.push(pickedStatus);
         if (mgrCondition) andConditions.push(mgrCondition);
         if (mgr1Condition) andConditions.push(mgr1Condition);
 
