@@ -3,7 +3,7 @@ const { formatDateTime } = require('../utils/dateFormat');
 const Ticket = require('../models/Ticket');
 const Counter = require('../models/Counter');
 const AMC = require('../models/AMC');
-const { getTicketMgrCondition } = require('./ticketController');
+const { getTicketMgrCondition, getVisibleTicketsFilter, getVisibleVisitsCondition } = require('./ticketController');
 
 // A ticket's customer and serial can belong to another branch than the visit list's.
 const CROSS_BRANCH = { bypassBranch: true };
@@ -12,6 +12,30 @@ const CROSS_BRANCH = { bypassBranch: true };
 // failed is several MB), and every re-open keeps a copy of both. Sent for every visit, they made the
 // list too large to load in time. The list leaves them out; GET /visits/:id returns them for one visit.
 const VISIT_LIST_EXCLUDE = '-productPhoto -customerSignature -completionHistory';
+
+/**
+ * `filter` limited to the visits the user may see: by hierarchy (getVisibleVisitsCondition) and, for
+ * a user limited by MGR access, to the visits of the tickets of their access.
+ */
+const visibleVisitsFilter = async (req, filter) => {
+    const companyId = req.user?.companyId;
+    const [visible, mgrCondition] = await Promise.all([
+        getVisibleVisitsCondition(req.user),
+        getTicketMgrCondition(req)
+    ]);
+    const and = [];
+    if (visible) and.push(visible);
+    if (mgrCondition) {
+        const allowedTicketIds = await Ticket.find({ companyId, ...mgrCondition }).distinct('_id');
+        and.push({ ticketId: { $in: allowedTicketIds } });
+    }
+    return and.length ? { ...filter, $and: [...(filter.$and || []), ...and] } : filter;
+};
+
+// A visit outside the user's hierarchy is answered as not found, as the list leaves it out.
+const findVisibleVisit = async (req) => ServiceVisit.findOne(
+    await visibleVisitsFilter(req, { _id: req.params.id, companyId: req.user?.companyId })
+);
 
 const generateVisitNumber = async (companyId) => {
     const year = new Date().getFullYear();
@@ -29,9 +53,10 @@ exports.createVisit = async (req, res) => {
     try {
         const companyId = req.user?.companyId;
         const { assignTicketIfUnassigned, ...visitFields } = req.body || {};
-        const visitNo = await generateVisitNumber(companyId);
 
-        const ticket = await Ticket.findOne({ _id: visitFields.ticketId, companyId });
+        // A visit is scheduled only for a ticket the user sees in the register.
+        const visibleTickets = await getVisibleTicketsFilter(req.user);
+        const ticket = await Ticket.findOne({ _id: visitFields.ticketId, companyId, ...(visibleTickets || {}) });
         if (!ticket) {
             return res.status(404).json({ message: 'Ticket not found' });
         }
@@ -49,6 +74,7 @@ exports.createVisit = async (req, res) => {
             });
         }
 
+        const visitNo = await generateVisitNumber(companyId);
         const visitData = {
             ...visitFields,
             visitNo,
@@ -117,17 +143,14 @@ exports.getVisits = async (req, res) => {
             filter.ticketId = { $in: customerTickets.map(t => t._id) };
         }
 
-        // A user limited by MGR access sees the visits of the tickets they may see.
-        const mgrCondition = await getTicketMgrCondition(req);
-        if (mgrCondition) {
-            const allowedTicketIds = await Ticket.find({ companyId, ...mgrCondition }).distinct('_id');
-            filter.$and = [{ ticketId: { $in: allowedTicketIds } }];
-        }
+        // Admins and managers see every visit; anyone else those of their own and their team's
+        // tickets and engineers. A user limited by MGR access sees the visits of the tickets they may see.
+        const visibleFilter = await visibleVisitsFilter(req, filter);
 
         // A visit lives in its ticket's branch: the list holds the visits of the branch selected
         // in the header (tenantPlugin). When querying visits for a specific ticket, bypass branch
         // scoping so the ticket's complete visit history is always visible.
-        const visitQuery = ServiceVisit.find(filter)
+        const visitQuery = ServiceVisit.find(visibleFilter)
             .select(VISIT_LIST_EXCLUDE);
         if (req.query.ticketId) {
             visitQuery.setOptions({ bypassBranch: true });
@@ -157,7 +180,7 @@ exports.getVisits = async (req, res) => {
 
 exports.getVisitById = async (req, res) => {
     try {
-        const visit = await ServiceVisit.findOne({ _id: req.params.id, companyId: req.user?.companyId })
+        const visit = await ServiceVisit.findOne(await visibleVisitsFilter(req, { _id: req.params.id, companyId: req.user?.companyId }))
             .populate({
                 path: 'ticketId',
                 populate: [
@@ -184,7 +207,7 @@ exports.checkIn = async (req, res) => {
         const { latitude, longitude, address } = req.body;
         const companyId = req.user?.companyId;
 
-        const visit = await ServiceVisit.findOne({ _id: req.params.id, companyId });
+        const visit = await findVisibleVisit(req);
         if (!visit) return res.status(404).json({ message: 'Service visit not found' });
 
         visit.checkIn = {
@@ -241,7 +264,7 @@ exports.checkIn = async (req, res) => {
 
 // Check-out ends a started visit either way: Close Visit (more work needed, the ticket stays open)
 // or Close Ticket, the only way a ticket is closed (Ticket Details and the ticket APIs refuse it).
-// It is open to every user of the visit's branch, not only its engineer.
+// It is open to the users who see the visit (findVisibleVisit), not only its engineer.
 const CHECKOUT_ACTIONS = ['close_visit', 'close_ticket'];
 
 exports.checkOut = async (req, res) => {
@@ -249,11 +272,12 @@ exports.checkOut = async (req, res) => {
         const { latitude, longitude, address, visitReport, nextAction, customerSignature, productPhoto, billingStatus, expenses, actionType } = req.body;
         const companyId = req.user?.companyId;
 
-        const visit = await ServiceVisit.findOne({ _id: req.params.id, companyId });
+        const visit = await findVisibleVisit(req);
         if (!visit) return res.status(404).json({ message: 'Service visit not found' });
 
-        // Any user of the visit's branch may check out and close the complaint (client, 2026-11-15),
-        // the person who raised it included: the visit is found only in the user's active branch
+        // Who may check out and close the complaint: the user who raised it, the engineer, someone
+        // above them in the reporting tree, or an admin or manager (client, 2026-12-16; before, any
+        // user of the visit's branch). The visit is found only in the user's active branch
         // (tenantPlugin), and the Service Visits screen permission is checked for the route.
 
         // The screen's checks, made here too so a direct call cannot complete a visit (and close its
@@ -366,7 +390,7 @@ exports.rescheduleVisit = async (req, res) => {
         const { scheduledDate, engineerId, ticketType } = req.body;
         const companyId = req.user?.companyId;
 
-        const visit = await ServiceVisit.findOne({ _id: req.params.id, companyId });
+        const visit = await findVisibleVisit(req);
         if (!visit) {
             return res.status(404).json({ message: 'Service visit not found' });
         }

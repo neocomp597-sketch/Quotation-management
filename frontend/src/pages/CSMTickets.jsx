@@ -9,6 +9,7 @@ import PaginationControls from '../components/PaginationControls';
 import PortalDropdown from '../components/PortalDropdown';
 import Modal from '../components/Modal';
 import SearchableSelect from '../components/SearchableSelect';
+import CheckboxDropdown from '../components/CheckboxDropdown';
 import ComplaintBOMPanel from '../components/bom/ComplaintBOMPanel';
 import { useSubmitGuard } from '../hooks/useSubmitGuard';
 import usePermission from '../hooks/usePermission';
@@ -54,6 +55,13 @@ const ticketPendingDays = (t) => {
     today.setHours(0, 0, 0, 0);
     return Math.max(0, Math.round((today - raised) / 86400000));
 };
+// The Status filter's choices; several can be ticked (client, 2026-12-16), kept as "a,b" in the URL.
+const STATUS_FILTER_OPTIONS = [
+    { value: 'open_tickets', label: 'Open Tickets (In Process)' },
+    { value: 'closed_tickets', label: 'Closed Tickets (Resolved + Closed)' },
+    ...['Open', 'Assigned', 'In Progress', 'Pending Customer', 'Resolved', 'Closed', 'Escalated'].map((status) => ({ value: status, label: status }))
+];
+
 // compact: the badge under the ticket number (Report 2), nothing when the ticket is not pending.
 const PendingDays = ({ ticket, compact = false }) => {
     const days = ticketPendingDays(ticket);
@@ -2966,22 +2974,13 @@ const CSMTickets = () => {
                         <div className="flex items-center gap-2 bg-slate-50 border border-slate-100 rounded-2xl px-4 py-1.5">
                             <MdFilterList className="text-slate-400" />
                             <span className="text-xs font-black uppercase tracking-wider text-slate-400">Status</span>
-                            <select
-                                value={filterStatus}
-                                onChange={(e) => applyStatusFilter(e.target.value)}
-                                className="bg-transparent border-none focus:outline-none text-xs font-bold text-slate-700 cursor-pointer"
-                            >
-                                <option value="">All Statuses</option>
-                                <option value="open_tickets">Open Tickets (In Process)</option>
-                                <option value="closed_tickets">Closed Tickets (Resolved + Closed)</option>
-                                <option value="Open">Open</option>
-                                <option value="Assigned">Assigned</option>
-                                <option value="In Progress">In Progress</option>
-                                <option value="Pending Customer">Pending Customer</option>
-                                <option value="Resolved">Resolved</option>
-                                <option value="Closed">Closed</option>
-                                <option value="Escalated">Escalated</option>
-                            </select>
+                            <CheckboxDropdown
+                                label="Status"
+                                allLabel="All Statuses"
+                                options={STATUS_FILTER_OPTIONS}
+                                selected={filterStatus ? filterStatus.split(',') : []}
+                                onChange={(values) => applyStatusFilter(values.join(','))}
+                            />
                         </div>
                     </div>
                 )}
