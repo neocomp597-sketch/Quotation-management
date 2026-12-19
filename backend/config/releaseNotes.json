@@ -1953,5 +1953,47 @@
     "deployedBy": "Super Admin",
     "deployedAt": "2026-12-14T16:04:00+05:30",
     "isActive": true
+  },
+  {
+    "version": "auto-df32faa4b8cc",
+    "source": "git",
+    "commit": "df32faa4b8cc6043bc978fb2aec457b23bf836dd",
+    "title": "Tickets Register: Assigned To, Service Visits: Who Sees Which Visit",
+    "message": "Release Updates (19.12.2026): Tickets Register: Assigned To, Service Visits: Who Sees Which Visit, Tickets Register: Several Statuses at Once, Daily CRM Changes Update",
+    "releaseNotes": [
+      "Tickets Register: Assigned To",
+      "Service Visits: Who Sees Which Visit",
+      "Tickets Register: Several Statuses at Once",
+      "Daily CRM Changes Update"
+    ],
+    "detailedChanges": [
+      {
+        "date": "19.12.2026",
+        "module": "CSM Support",
+        "submodule": "Tickets Register: Assigned To",
+        "changes": "The list shows Assigned To, the engineer each ticket is with, or Unassigned. In Report 2, click the heading to sort by it."
+      },
+      {
+        "date": "16.12.2026",
+        "module": "CSM Support",
+        "submodule": "Service Visits: Who Sees Which Visit",
+        "changes": "An employee sees only the visits of their own and their team's tickets; admins and managers still see every visit of the branch."
+      },
+      {
+        "date": "16.12.2026",
+        "module": "CSM Support",
+        "submodule": "Tickets Register: Several Statuses at Once",
+        "changes": "The Status filter takes several statuses at once."
+      },
+      {
+        "date": "16.12.2026",
+        "module": "Platform",
+        "submodule": "Daily CRM Changes Update",
+        "changes": "The list is being changed to fill itself when a change goes live. Until that is finished, entries are added by hand."
+      }
+    ],
+    "deployedBy": "Super Admin",
+    "deployedAt": "2026-12-19T15:23:48.053Z",
+    "isActive": true
   }
 ]
