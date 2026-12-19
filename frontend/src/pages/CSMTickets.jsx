@@ -62,6 +62,17 @@ const STATUS_FILTER_OPTIONS = [
     ...['Open', 'Assigned', 'In Progress', 'Pending Customer', 'Resolved', 'Closed', 'Escalated'].map((status) => ({ value: status, label: status }))
 ];
 
+// Who the ticket is assigned to (client, 2026-12-19): the engineer, then anyone an older assignment
+// put on it with them. A list without the engineer is left over from before a reassignment.
+const ticketAssignees = (t) => {
+    const lead = t.assignedEngineerId;
+    const others = (t.assignedEngineerIds || []).filter((e) => e?.name);
+    if (!lead?.name) return others.map((e) => e.name);
+    return others.some((e) => e._id === lead._id)
+        ? [lead.name, ...others.filter((e) => e._id !== lead._id).map((e) => e.name)]
+        : [lead.name];
+};
+
 // compact: the badge under the ticket number (Report 2), nothing when the ticket is not pending.
 const PendingDays = ({ ticket, compact = false }) => {
     const days = ticketPendingDays(ticket);
@@ -2208,7 +2219,7 @@ const CSMTickets = () => {
                 'Issue Date': formatDate(t.createdAt, ''),
                 'Resolved Date': formatDate(t.resolvedAt, ''),
                 'Created By': t.createdBy?.name || '',
-                'Assigned Engineer': t.assignedEngineerId?.name || 'Unassigned'
+                'Assigned Engineer': ticketAssignees(t).join(', ') || 'Unassigned'
             }));
 
             // SheetJS (~1.2 MB) is fetched only when the user actually exports.
@@ -3058,6 +3069,7 @@ const CSMTickets = () => {
                                                 <TicketPriorityBadge ticket={t} priorities={priorities} editable={canModifyTickets && inActiveBranch(t)} onChange={changeTicketPriority}
                                                     className="inline-block px-2 py-0.5 rounded-full text-xs font-bold text-white" />
                                             </MobileField>
+                                            <MobileField label="Assigned To">{ticketAssignees(t).join(', ') || 'Unassigned'}</MobileField>
                                             <MobileField label="Created By">{t.createdBy?.name || '-'}</MobileField>
                                             <MobileField label="Product Name">{productName}</MobileField>
                                             <MobileField label="Product Sr. No.">{productSrNo}</MobileField>
@@ -3080,8 +3092,8 @@ const CSMTickets = () => {
                                     {/* Text columns wrap so the table fits wide screens. From 1024px up the
                                         Created By and Action columns stay pinned on the right (Created By's offset is
                                         the Action column's fixed width), so Details is reachable without
-                                        scrolling the table sideways; Status and Priority come right after the
-                                        ticket number, so the pinned columns do not cover them. Below 1024px
+                                        scrolling the table sideways; Status, Priority and Assigned To come right after
+                                        the ticket number, so the pinned columns do not cover them. Below 1024px
                                         nothing is pinned (the two columns would fill a tablet's width) and the
                                         table scrolls; below 768px tickets are cards. */}
                                     <tr className="bg-slate-50 text-[10px] font-black uppercase tracking-widest text-slate-400 border-b border-slate-100">
@@ -3100,6 +3112,7 @@ const CSMTickets = () => {
                                         )}
                                         <SortableTh label="Status" sortKey="status" sort={sort} onSort={isReport2 ? changeSort : null} className="px-2.5 py-3" />
                                         <SortableTh label="Priority" sortKey="priority" sort={sort} onSort={isReport2 ? changeSort : null} className="px-2.5 py-3" />
+                                        <SortableTh label="Assigned To" sortKey="assignedTo" sort={sort} onSort={isReport2 ? changeSort : null} className="px-2.5 py-3" />
                                         <SortableTh label="Customer & Contact" sortKey="customer" sort={sort} onSort={isReport2 ? changeSort : null} className="px-2.5 py-3" />
                                         <SortableTh label="Subject" sortKey="subject" sort={sort} onSort={isReport2 ? changeSort : null} className="px-2.5 py-3" />
                                         <SortableTh label="Product Name" sortKey="productName" sort={sort} onSort={isReport2 ? changeSort : null} className="px-2.5 py-3" />
@@ -3112,6 +3125,7 @@ const CSMTickets = () => {
                                     {tickets.map((t) => {
                                         const { isManual, productName, productSrNo } = ticketListInfo(t);
                                         const contact = ticketContactLines(t);
+                                        const assignees = ticketAssignees(t);
                                         return (
                                             <tr key={t._id} className="hover:bg-slate-50/50 transition-colors">
                                                 <td className="pl-3 pr-2.5 py-3">
@@ -3151,6 +3165,11 @@ const CSMTickets = () => {
                                                 <td className="px-2.5 py-3 whitespace-nowrap">
                                                     <TicketPriorityBadge ticket={t} priorities={priorities} editable={canModifyTickets && inActiveBranch(t)} onChange={changeTicketPriority}
                                                         className="px-2 py-1 rounded-full text-xs font-bold text-white shadow-sm" />
+                                                </td>
+                                                <td className="px-2.5 py-3">
+                                                    <div className="min-w-[6rem] max-w-[10rem] break-words leading-snug">
+                                                        {assignees.length ? assignees.join(', ') : <span className="text-slate-400">Unassigned</span>}
+                                                    </div>
                                                 </td>
                                                 <td className="px-2.5 py-3">
                                                     {/* Bounded width: a long name wraps onto 2-3 lines instead of widening the column */}

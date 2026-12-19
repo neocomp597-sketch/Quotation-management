@@ -685,6 +685,12 @@ const TICKET_LIST_SORTS = {
         populate: { path: 'assetId', select: 'serialNumber', options: CROSS_BRANCH },
         value: (t) => t.assetId?.serialNumber || t.serialNumber,
     },
+    // Unassigned tickets go last.
+    assignedTo: {
+        select: 'assignedEngineerId assignedEngineerIds',
+        populate: [{ path: 'assignedEngineerId', select: 'name' }, { path: 'assignedEngineerIds', select: 'name' }],
+        value: (t) => t.assignedEngineerId?.name || t.assignedEngineerIds?.find((e) => e?.name)?.name,
+    },
     createdBy: {
         select: 'createdBy',
         populate: { path: 'createdBy', select: 'name', options: CROSS_BRANCH },
