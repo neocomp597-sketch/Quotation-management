@@ -73,3 +73,19 @@ test('Created On sorts in the database, newest first by default', async () => {
     await list({ sortBy: 'nonsense' });
     assert.deepEqual(db.queries('Ticket', 'find')[0].getOptions().sort, { createdAt: -1, _id: -1 });
 });
+
+test('Assigned To sorts by the engineer shown: the one assigned, else the first of an older list; unassigned last', async () => {
+    const before = tickets.map((t) => ({ ...t }));
+    const [a, b, c, d] = tickets;
+    a.assignedEngineerId = { _id: oid(), name: 'Meera' };
+    a.assignedEngineerIds = [{ _id: oid(), name: 'Aarav' }]; // left over from before a reassignment
+    b.assignedEngineerIds = [{ _id: oid(), name: 'Bela' }];
+    c.assignedEngineerId = { _id: oid(), name: 'Zoya' };
+    d.assignedEngineerIds = [];
+    try {
+        assert.deepEqual(numbers(await list({ sortBy: 'assignedTo', sortOrder: 'asc', limit: 10 })), [b, a, c, d].map((t) => t.ticketNo));
+        assert.deepEqual(numbers(await list({ sortBy: 'assignedTo', sortOrder: 'desc', limit: 10 })), [c, a, b, d].map((t) => t.ticketNo));
+    } finally {
+        tickets.forEach((t, i) => { delete t.assignedEngineerId; delete t.assignedEngineerIds; Object.assign(t, before[i]); });
+    }
+});
