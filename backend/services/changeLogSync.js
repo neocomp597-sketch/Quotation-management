@@ -1,3 +1,4 @@
+const fs = require('fs');
 const SystemUpdate = require('../models/SystemUpdate');
 const { needsFiles, rowsOfCommits } = require('../utils/commitChangeRows');
 
@@ -70,14 +71,28 @@ const syncChangeLog = async ({ getJson = githubJson, now = new Date() } = {}) =>
     }
 };
 
-/** On the live server only: a developer's computer must not write to the log. */
-const startChangeLogSync = () => {
-    if (process.env.NODE_ENV !== 'production') return;
-    const run = () => syncChangeLog()
+/**
+ * The live server, not a developer's computer, which must not write to the log. NODE_ENV alone does
+ * not tell: the live one had "development" in its settings, so the log stayed empty there
+ * (2026-12-19). It runs in a Docker container, which has the file /.dockerenv; developers run node.
+ */
+const isLiveServer = ({ nodeEnv = process.env.NODE_ENV, inContainer = fs.existsSync('/.dockerenv') } = {}) => (
+    nodeEnv === 'production' || inContainer
+);
+
+const startChangeLogSync = ({ live = isLiveServer(), sync = syncChangeLog } = {}) => {
+    if (!live) {
+        console.log('[Change log] Off: not the live server');
+        return null;
+    }
+    console.log(`[Change log] On: looks for new commits now and every ${EVERY_MS / 60000} minutes`);
+    const run = () => sync()
         .then((release) => { if (release?.isActive) console.log(`[Change log] ${release.detailedChanges.length} rows added`); })
         .catch((error) => console.warn('[Change log] Not updated:', error.message));
     run();
-    setInterval(run, EVERY_MS).unref();
+    const timer = setInterval(run, EVERY_MS);
+    timer.unref();
+    return timer;
 };
 
-module.exports = { syncChangeLog, startChangeLogSync };
+module.exports = { syncChangeLog, startChangeLogSync, isLiveServer };
