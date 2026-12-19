@@ -4,7 +4,7 @@ const { test, beforeEach, after } = require('node:test');
 const assert = require('node:assert/strict');
 const SystemUpdate = require('../models/SystemUpdate');
 const { rowsOfCommit, rowsOfCommits } = require('../utils/commitChangeRows');
-const { syncChangeLog } = require('../services/changeLogSync');
+const { syncChangeLog, startChangeLogSync, isLiveServer } = require('../services/changeLogSync');
 const systemUpdateController = require('../controllers/systemUpdateController');
 
 const commit = (message, files = ['frontend/src/pages/CSMTickets.jsx'], parents = ['p']) => ({ message, files, parents });
@@ -131,4 +131,18 @@ test('releases from commits do not open the "System Updated!" popup', async () =
     await systemUpdateController.getLatestUpdate({}, { json: (value) => { body = value; } });
     assert.deepEqual(filter, { isActive: true, source: { $ne: 'git' } });
     assert.equal(body.version, 'v6.10.1');
+});
+
+test('runs on the live server whatever its NODE_ENV says, never on a developer\'s computer', () => {
+    assert.equal(isLiveServer({ nodeEnv: 'development', inContainer: true }), true, 'the live server on 2026-12-19');
+    assert.equal(isLiveServer({ nodeEnv: 'production', inContainer: false }), true);
+    assert.equal(isLiveServer({ nodeEnv: 'development', inContainer: false }), false);
+    assert.equal(isLiveServer({ nodeEnv: undefined, inContainer: false }), false);
+
+    let looks = 0;
+    const sync = async () => { looks += 1; return null; };
+    assert.equal(startChangeLogSync({ live: false, sync }), null);
+    assert.equal(looks, 0);
+    clearInterval(startChangeLogSync({ live: true, sync }));
+    assert.equal(looks, 1, 'looks at once, not only after ten minutes');
 });
