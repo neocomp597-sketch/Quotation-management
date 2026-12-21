@@ -1,21 +1,28 @@
 import React, { useState } from 'react';
 import { MdFilterAlt, MdExpandMore, MdExpandLess } from 'react-icons/md';
-
-const MGR_LEVELS = [['mgr1', 'MGR 1'], ['mgr2', 'MGR 2'], ['mgr3', 'MGR 3'], ['mgr4', 'MGR 4'], ['mgr5', 'MGR 5']];
+import { MGR_LEVELS, describeMgrLevel } from '../utils/mgrAccess';
 
 const mgrLabel = (mgr) => (mgr.description && mgr.description !== mgr.code ? `${mgr.code} - ${mgr.description}` : mgr.code);
 
 /**
  * The user's MGR access (Authorization > MGR Access), shown above a list when it limits what they
- * see: `mgrAccess` is { mgr1: [{ code, description }] } as the server sends it, or null. `noun` names
- * what is limited, e.g. "serial numbers"; `note` says what is shown besides.
+ * see: `mgrAccess` is { mgr1: [{ code, description }], removed } as the server sends it, or null. With
+ * `removed` (the values taken away from the user, in the same form) each level names those, or what is
+ * left when that is shorter; without it, the values the user is limited to. `noun` names what is limited, e.g. "serial numbers"; `note` says what
+ * is shown besides.
  */
 const MgrAccessNotice = ({ mgrAccess, noun, note }) => {
     const [isExpanded, setIsExpanded] = useState(true);
     if (!mgrAccess) return null;
+    const { removed } = mgrAccess;
+    const labels = (list) => (list || []).map(mgrLabel);
     const lines = MGR_LEVELS
-        .filter(([key]) => mgrAccess[key]?.length)
-        .map(([key, label]) => `${label}: ${mgrAccess[key].map(mgrLabel).join(', ')}`);
+        .map(({ field, label }) => {
+            if (removed) return describeMgrLevel(label, labels(mgrAccess[field]), labels(removed[field]));
+            return mgrAccess[field]?.length ? `${label}: ${labels(mgrAccess[field]).join(', ')}` : '';
+        })
+        .filter(Boolean);
+    const title = lines.length ? `You see only the ${noun} of your MGR access` : 'Your MGR access has no values';
 
     return (
         <div className="mb-4 rounded-2xl border border-primary-200 bg-primary-50 p-4 transition-all duration-200">
@@ -25,7 +32,7 @@ const MgrAccessNotice = ({ mgrAccess, noun, note }) => {
                         <MdFilterAlt size={18} />
                     </div>
                     <p className="text-sm font-black text-primary-800 truncate">
-                        {lines.length ? `You see only the ${noun} of your MGR access` : 'Your MGR access has no values'}
+                        {title}
                     </p>
                 </div>
                 {lines.length > 0 && (

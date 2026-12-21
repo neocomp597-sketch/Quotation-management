@@ -1,7 +1,7 @@
 import React, { useEffect, useState, useMemo, useRef } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
-import { csmService, customerService, productService, voucherService, userService, importService, uploadService, invalidateApiCache } from '../services/api';
+import { csmService, productService, voucherService, userService, importService, uploadService, invalidateApiCache } from '../services/api';
 import { formatDate } from '../utils/helpers';
 import { toast } from 'react-toastify';
 import { MdExpandLess, MdExpandMore, MdAdd, MdSearch, MdFilterList, MdArrowForward, MdEdit, MdDelete, MdPublish, MdFileDownload, MdInfoOutline, MdPhotoCamera, MdCloudUpload, MdPeople, MdAccountTree, MdCorporateFare, MdPrint, MdVisibility, MdArrowUpward, MdArrowDownward, MdUnfoldMore } from 'react-icons/md';
@@ -176,6 +176,22 @@ const ticketCustomerLabel = (c) => {
         : c.companyName || c.customerName;
     return c.employeeProfileId ? `${name} · Employee` : name;
 };
+
+// Site Name, after Sub Division: typed by hand (client, 2026-12-21).
+const SiteNameField = ({ value, onChange, labelClass }) => (
+    <div>
+        <label className={labelClass}>Site Name</label>
+        <input
+            type="text"
+            aria-label="Site Name"
+            maxLength={200}
+            placeholder="Enter Site Name"
+            value={value || ''}
+            onChange={(e) => onChange(e.target.value)}
+            className="w-full px-4 py-3 rounded-xl border border-slate-200 text-sm font-semibold focus:outline-none focus:ring-2 focus:ring-primary-500"
+        />
+    </div>
+);
 
 // Type of Complaint and, for the chosen type, its Details of Complaint (CSM Config > Complaint Types).
 const ComplaintFields = ({ types, typeId, detail, onChange, labelClass, firstClassName = '' }) => {
@@ -498,6 +514,7 @@ const CSMTickets = () => {
         circleId: '',
         divisionId: '',
         subDivisionId: '',
+        siteName: '',
         issueTitle: '',
         description: ''
     });
@@ -576,6 +593,7 @@ const CSMTickets = () => {
         circleId: '',
         divisionId: '',
         subDivisionId: '',
+        siteName: '',
         issueTitle: '',
         description: '',
         source: 'Web Portal',
@@ -1686,15 +1704,16 @@ const CSMTickets = () => {
                 if (existingCust) {
                     customerId = existingCust._id;
                 } else {
-                    // Create customer on the fly
-                    const newCustRes = await customerService.create({
+                    // The server adds the customer, or gives back the branch's one of that name;
+                    // raising tickets is enough for it, Customer Master is not needed.
+                    const newCustRes = await csmService.createTicketCustomer({
                         customerName: normCustName,
-                        companyName: normCustName,
                         mobile: manualFormData.contactPhone,
-                        email: manualFormData.contactEmail
+                        email: manualFormData.contactEmail,
+                        ...(manualSerialBranch?._id ? { branchId: String(manualSerialBranch._id) } : {})
                     });
                     customerId = newCustRes.data._id;
-                    setCustomers(prev => [...prev, newCustRes.data]);
+                    setCustomers(prev => [...prev.filter(c => c._id !== customerId), newCustRes.data]);
                 }
             }
 
@@ -1776,6 +1795,7 @@ const CSMTickets = () => {
                 circleId: manualFormData.circleId || null,
                 divisionId: manualFormData.divisionId || null,
                 subDivisionId: manualFormData.subDivisionId || null,
+                siteName: manualFormData.siteName || '',
                 description,
                 invoiceId: null,
                 isManual: true,
@@ -1837,6 +1857,7 @@ const CSMTickets = () => {
                 circleId: '',
                 divisionId: '',
                 subDivisionId: '',
+                siteName: '',
                 issueTitle: '',
                 description: ''
             });
@@ -1893,6 +1914,7 @@ const CSMTickets = () => {
             circleId: '',
             divisionId: '',
             subDivisionId: '',
+            siteName: '',
             issueTitle: '',
             description: '',
             source: 'Web Portal',
@@ -2211,6 +2233,7 @@ const CSMTickets = () => {
                 'Circle': t.circleName || '',
                 'Division': t.divisionName || '',
                 'Sub Division': t.subDivisionName || '',
+                'Site Name': t.siteName || '',
                 'Subject': t.issueTitle || '',
                 'Description': t.description || '',
                 'Priority': t.priorityId?.name || '',
@@ -3831,6 +3854,11 @@ const CSMTickets = () => {
                             onChange={(changes) => setFormData((prev) => ({ ...prev, ...changes }))}
                             labelClass="block text-[10px] font-black text-slate-400 uppercase tracking-widest mb-1"
                         />
+                        <SiteNameField
+                            value={formData.siteName}
+                            onChange={(siteName) => setFormData((prev) => ({ ...prev, siteName }))}
+                            labelClass="block text-[10px] font-black text-slate-400 uppercase tracking-widest mb-1"
+                        />
                             </div>
                             )}
                         </div>
@@ -4559,18 +4587,16 @@ const CSMTickets = () => {
                         <div>
                             <div className="flex justify-between items-center mb-1.5">
                                 <label className="block text-[10px] font-black text-slate-400 uppercase tracking-widest">Customer Name *</label>
-                                {can('master_customers', 'create') && (
-                                    <button
-                                        type="button"
-                                        onClick={() => {
-                                            setIsManualCustomerText(!isManualCustomerText);
-                                            setManualFormData(prev => ({ ...prev, customerId: '', customerName: '' }));
-                                        }}
-                                        className="text-[10px] font-black uppercase text-primary-600 hover:text-primary-700 tracking-wider flex items-center gap-0.5"
-                                    >
-                                        {isManualCustomerText ? 'Select Existing' : '+ Enter Manually'}
-                                    </button>
-                                )}
+                                <button
+                                    type="button"
+                                    onClick={() => {
+                                        setIsManualCustomerText(!isManualCustomerText);
+                                        setManualFormData(prev => ({ ...prev, customerId: '', customerName: '' }));
+                                    }}
+                                    className="text-[10px] font-black uppercase text-primary-600 hover:text-primary-700 tracking-wider flex items-center gap-0.5"
+                                >
+                                    {isManualCustomerText ? 'Select Existing' : '+ Enter Manually'}
+                                </button>
                             </div>
                             {isManualCustomerText ? (
                                 <input
@@ -4759,6 +4785,11 @@ const CSMTickets = () => {
                         <TicketDiscomFields
                             value={manualFormData}
                             onChange={(changes) => setManualFormData((prev) => ({ ...prev, ...changes }))}
+                            labelClass="block text-[10px] font-black text-slate-400 uppercase tracking-widest mb-1.5"
+                        />
+                        <SiteNameField
+                            value={manualFormData.siteName}
+                            onChange={(siteName) => setManualFormData((prev) => ({ ...prev, siteName }))}
                             labelClass="block text-[10px] font-black text-slate-400 uppercase tracking-widest mb-1.5"
                         />
 

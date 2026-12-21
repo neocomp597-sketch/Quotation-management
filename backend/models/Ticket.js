@@ -70,6 +70,8 @@ const TicketSchema = new mongoose.Schema({
     divisionName: { type: String, default: '' },
     subDivisionId: { type: mongoose.Schema.Types.ObjectId, ref: 'DiscomArea', default: null },
     subDivisionName: { type: String, default: '' },
+    // The site as typed on the ticket (client, 2026-12-21); not one of the customer's sites (models/Site.js).
+    siteName: { type: String, trim: true, default: '' },
     typeId: { type: mongoose.Schema.Types.ObjectId, ref: 'TicketType' },
     priorityId: { type: mongoose.Schema.Types.ObjectId, ref: 'Priority', required: true },
     pincode: { type: String, required: true },

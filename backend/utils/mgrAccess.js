@@ -8,13 +8,18 @@ const { isSuperAdminRole } = require('../middlewares/authMiddleware');
  * MGR access of Invoice Bulk Upload, Serial No Transfer and Customer Service, set per user in
  * Authorization > Team Users ("MGR Access"); one setting for all of them.
  *
- * A user given MGR values sees only the serial numbers whose product carries them: any of the
+ * Everyone sees every MGR value until a manager removes some (client, 2026-12-21): User.mgrRemoved
+ * holds the removed ones, and only products carrying one of them are hidden. A value added to the MGR
+ * master later, a level left blank and a record without a product are therefore always seen.
+ *
+ * Users saved before that keep their old list of allowed values (User.mgrAccess) until their access is
+ * saved again. Such a user sees only the serial numbers whose product carries them: any of the
  * values of one level, on every level that has values, where a level the product leaves blank does
  * not count against it; the product must match on at least one level (MGR 1 = IND sees IND products
  * only; MGR 1 = IND with MGR 2 = X sees the IND products of X, plus IND products with no MGR 2 and
  * X products with no MGR 1). A product with no MGR at all is seen by everyone: an Invoice Bulk Upload
  * adds a new product code to the Product Master without MGR, and its serials must not disappear for
- * limited users until someone sets it. Users with no values, admins and super admins see everything.
+ * limited users until someone sets it. Users with neither list, admins and super admins see everything.
  * Read from the user on each request, so a change applies at once.
  *
  * "Blank" means what the screens show: a level counts only when it holds one of the company's current
@@ -43,6 +48,8 @@ const PRODUCT_FIELDS = Object.values(MGR_FIELDS);
 // "products carrying that value".
 const ACCESS_COMPANY = Symbol('mgrAccessCompany');
 const ACCESS_KNOWN = Symbol('mgrAccessKnownValues');
+// The current values removed from the user, by product field; only on access saved as removed values.
+const ACCESS_REMOVED = Symbol('mgrAccessRemovedValues');
 
 const isUnrestricted = (user) => {
     const role = String(user?.role || '').toLowerCase();
@@ -51,25 +58,38 @@ const isUnrestricted = (user) => {
 
 /**
  * The MGR values `user` (req.user) is limited to, by product field, e.g. { mgr1: [id, id] }, or
- * null when the user is not limited. Values deleted from the MGR master since leave {}: the user
- * then sees nothing until an administrator sets the access again.
+ * null when the user is not limited. With removed values these are the levels something was removed
+ * from, with what is left of them. For an old list of allowed values, values deleted from the MGR
+ * master since leave {}: the user then sees nothing until an administrator sets the access again.
  */
 const getUserMgrAccess = async (user) => {
     if (isUnrestricted(user)) return null;
 
-    const saved = await User.findById(user.id).select('mgrAccess').lean();
-    const ids = (saved?.mgrAccess || []).filter((id) => mongoose.Types.ObjectId.isValid(id));
+    const saved = await User.findById(user.id).select('mgrAccess mgrRemoved').lean();
+    const validIds = (list) => (list || []).filter((id) => mongoose.Types.ObjectId.isValid(id));
+    const removedIds = validIds(saved?.mgrRemoved);
+    const ids = removedIds.length ? removedIds : validIds(saved?.mgrAccess);
     if (!ids.length) return null;
 
-    const given = new Set(ids.map(String));
+    const listed = new Set(ids.map(String));
     const mgrs = await MGR.find({ companyId: user.companyId }).select('mgrType').lean();
-    const access = {};
     const known = Object.fromEntries(PRODUCT_FIELDS.map((field) => [field, []]));
+    const chosen = {}; // the listed values: allowed ones, or removed ones
     for (const mgr of mgrs) {
         const field = MGR_FIELDS[mgr.mgrType];
         if (!field) continue;
         known[field].push(mgr._id);
-        if (given.has(String(mgr._id))) (access[field] = access[field] || []).push(mgr._id);
+        if (listed.has(String(mgr._id))) (chosen[field] = chosen[field] || []).push(mgr._id);
+    }
+    let access = chosen;
+    if (removedIds.length) {
+        // Every removed value has since been deleted from the MGR master: nothing is hidden any more.
+        if (!Object.keys(chosen).length) return null;
+        access = Object.fromEntries(Object.keys(chosen).map((field) => [
+            field,
+            known[field].filter((id) => !listed.has(String(id)))
+        ]));
+        access[ACCESS_REMOVED] = chosen;
     }
     access[ACCESS_COMPANY] = user.companyId;
     access[ACCESS_KNOWN] = known;
@@ -95,19 +115,25 @@ const getMgrAccess = (req) => {
 
 /**
  * `access` (from getMgrAccess) for the screen: { mgr1: [{ _id, code, description }] }, so it can
- * say what the user is limited to and offer only those values in its MGR filters. null stays null.
+ * say what the user is limited to and offer only those values in its MGR filters. When values were
+ * removed from the user, `removed` holds those in the same form. null stays null.
  */
 const describeMgrAccess = async (access) => {
     if (!access) return null;
-    const mgrs = await MGR.find({ _id: { $in: Object.values(access).flat() } })
+    const removed = access[ACCESS_REMOVED];
+    const mgrs = await MGR.find({ _id: { $in: [...Object.values(access), ...Object.values(removed || {})].flat() } })
         .select('mgrType code description')
         .sort({ code: 1 })
         .lean();
-    return Object.fromEntries(Object.keys(access).map((field) => [
-        field,
-        mgrs.filter((mgr) => MGR_FIELDS[mgr.mgrType] === field)
-            .map((mgr) => ({ _id: String(mgr._id), code: mgr.code, description: mgr.description }))
-    ]));
+    const describe = (lists) => Object.fromEntries(Object.entries(lists).map(([field, ids]) => {
+        const wanted = new Set(ids.map(String));
+        return [
+            field,
+            mgrs.filter((mgr) => wanted.has(String(mgr._id)))
+                .map((mgr) => ({ _id: String(mgr._id), code: mgr.code, description: mgr.description }))
+        ];
+    }));
+    return removed ? { ...describe(access), removed: describe(removed) } : describe(access);
 };
 
 const givenLevels = (access) => Object.entries(access).filter(([, ids]) => ids?.length);
@@ -116,9 +142,11 @@ const givenLevels = (access) => Object.entries(access).filter(([, ids]) => ids?.
  * Product condition of the products a user's `access` hides: they carry a current MGR value of the
  * company, and on some level the user was given values for they carry a current value the user was not
  * given, or they carry none of the given values at all. null when the access allows nothing (all its
- * values were deleted from MGR Master: fail closed).
+ * values were deleted from MGR Master: fail closed). With removed values: they carry one of those.
  */
 const hiddenProductCondition = (access) => {
+    const removed = access[ACCESS_REMOVED];
+    if (removed) return { $or: Object.entries(removed).map(([field, ids]) => ({ [field]: { $in: ids } })) };
     const levels = givenLevels(access);
     if (!levels.length) return null;
     const known = access[ACCESS_KNOWN];
@@ -141,6 +169,12 @@ const hiddenProductCondition = (access) => {
 const hiddenReasons = (access, product) => {
     const known = access[ACCESS_KNOWN];
     const has = (ids, value) => Boolean(value) && ids.some((id) => String(id) === String(value));
+    const removed = access[ACCESS_REMOVED];
+    if (removed) {
+        return Object.entries(removed)
+            .filter(([field, ids]) => has(ids, product[field]))
+            .map(([field]) => ({ field, value: String(product[field]) }));
+    }
     const levels = givenLevels(access);
     const reasons = levels
         .filter(([field, ids]) => has(known[field], product[field]) && !has(ids, product[field]))
@@ -177,8 +211,9 @@ const filterProductIds = (access) => {
 /**
  * The condition to add to an Asset / AssetHistory / Ticket / transfer query so that only the serials
  * of `access` (from getMgrAccess) are read, or null when it does not limit anything. For a user it is
- * `{ productId: { $nin: hidden products, $ne: null } }` (records without a product stay out, as before);
- * for a screen's MGR filter `{ productId: { $in: products carrying the value } }`.
+ * `{ productId: { $nin: hidden products, $ne: null } }` for an old list of allowed values (records
+ * without a product stay out), and without the $ne for removed values (a record without a product, such
+ * as a manual ticket whose product was typed, carries none of them); for a screen's MGR filter `{ productId: { $in: products carrying the value } }`.
  */
 const accessCondition = async (access) => {
     if (!access) return null;
@@ -186,6 +221,7 @@ const accessCondition = async (access) => {
     const hidden = await hiddenProductIds(access);
     if (!hidden) return { productId: { $in: [] } };
     // A copy of the shared list: a query may change the condition it is given.
+    if (access[ACCESS_REMOVED]) return { productId: { $nin: [...hidden] } };
     return { productId: { $nin: [...hidden], $ne: null } };
 };
 
@@ -199,7 +235,7 @@ const mgrAccessCondition = async (req) => accessCondition(await getMgrAccess(req
 const conditionAllowsId = (condition, id) => {
     if (!condition) return true;
     const { productId } = condition;
-    if (!id) return false;
+    if (!id) return !productId.$in && !('$ne' in productId);
     if (productId.$in) return productId.$in.some((allowed) => String(allowed) === String(id));
     return !(productId.$nin || []).some((hidden) => String(hidden) === String(id));
 };

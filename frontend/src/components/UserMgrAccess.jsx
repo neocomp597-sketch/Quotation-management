@@ -2,14 +2,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { toast } from 'react-toastify';
 import { MdSave, MdFilterAlt, MdSearch, MdWarningAmber, MdVisibilityOff } from 'react-icons/md';
 import { userService } from '../services/api';
-
-const MGR_LEVELS = [
-    { type: 'MGR1', label: 'MGR 1' },
-    { type: 'MGR2', label: 'MGR 2' },
-    { type: 'MGR3', label: 'MGR 3' },
-    { type: 'MGR4', label: 'MGR 4' },
-    { type: 'MGR5', label: 'MGR 5' }
-];
+import { MGR_LEVELS, mgrAccessSummary, removedMgrIds, usesAllowedList } from '../utils/mgrAccess';
 
 // A level with more values than this gets a search box.
 const SEARCH_FROM = 12;
@@ -21,55 +14,62 @@ const sameIds = (a, b) => a.length === b.length && a.every((id) => b.includes(id
 const isMgrUnrestrictedRole = (role) => ['admin', 'super_admin', 'superadmin'].includes(String(role || '').toLowerCase());
 
 /**
- * MGR Access of one user (Authorization > Team Users): the MGR values their Invoice Bulk Upload,
- * Serial No Transfer and Customer Service data is limited to (one setting for all), on any of MGR 1-5. None
- * ticked = every value. Within one MGR any ticked value is enough; ticks on two MGRs must both
- * match, except that an MGR the product leaves blank does not count against it (a product with no
- * MGR at all is shown to everyone). Admins always see everything; the server
+ * MGR Access of one user (Authorization > Team Users), for their Invoice Bulk Upload, Serial No
+ * Transfer and Customer Service data (one setting for all), on any of MGR 1-5. Every value is ticked
+ * until a manager unticks it (client, 2026-12-21): only products carrying an unticked value are
+ * hidden, so a value added to the MGR master later is seen. Admins always see everything; the server
  * applies the limit (backend/utils/mgrAccess.js), so it holds for exports and direct API calls too.
  *
  * `options` is every value of the Product MGR Master (all five types).
  */
 const UserMgrAccess = ({ user, options, params, disabled, onSaved }) => {
-    const optionIds = useMemo(() => new Set(options.map((mgr) => String(mgr._id))), [options]);
-    const savedAll = useMemo(() => (user.mgrAccess || []).map(String), [user.mgrAccess]);
-    // Saved values deleted from the MGR Master since cannot be shown; they are dropped on the next save.
-    const saved = useMemo(() => savedAll.filter((id) => optionIds.has(id)), [savedAll, optionIds]);
-    const removedCount = options.length ? savedAll.length - saved.length : 0;
+    // Saved before 2026-12-21 as a list of allowed values: shown as ticks, and followed as it was until
+    // it is saved here.
+    const isAllowedList = usesAllowedList(user);
+    const saved = useMemo(() => removedMgrIds(user, options), [user, options]);
+    // Such a list whose values were all deleted from the MGR Master since: the user sees nothing.
+    const seesNothing = isAllowedList && options.length > 0
+        && !options.some((mgr) => user.mgrAccess.some((id) => String(id) === String(mgr._id)));
 
-    const [selected, setSelected] = useState(saved);
+    const [removed, setRemoved] = useState(saved);
     const [level, setLevel] = useState('MGR1');
     const [search, setSearch] = useState('');
     const [saving, setSaving] = useState(false);
     const [check, setCheck] = useState(null);
     const [checking, setChecking] = useState(false);
-    useEffect(() => setSelected(saved), [saved]);
+    useEffect(() => setRemoved(saved), [saved]);
     // A result belongs to the access it was checked with.
-    useEffect(() => setCheck(null), [savedAll]);
+    useEffect(() => setCheck(null), [user.mgrRemoved, user.mgrAccess]);
 
     const byLevel = useMemo(() => Object.fromEntries(MGR_LEVELS.map(({ type }) => [
         type,
         options.filter((mgr) => mgr.mgrType === type)
     ])), [options]);
-    const levelOf = useMemo(() => Object.fromEntries(options.map((mgr) => [String(mgr._id), mgr.mgrType])), [options]);
-    const tickedOn = (type) => selected.filter((id) => levelOf[id] === type).length;
+    const removedOn = (type) => byLevel[type].filter((mgr) => removed.includes(String(mgr._id))).length;
 
     const isAdminUser = isMgrUnrestrictedRole(user.role);
-    const changed = !sameIds(selected, saved);
-    const dirty = changed || removedCount > 0;
+    const changed = !sameIds(removed, saved);
+    const dirty = changed || isAllowedList;
     const locked = disabled || saving || isAdminUser;
 
     const term = search.trim().toLowerCase();
     const levelValues = byLevel[level] || [];
     const shown = term ? levelValues.filter((mgr) => mgrLabel(mgr).toLowerCase().includes(term)) : levelValues;
 
-    const toggle = (id) => setSelected((prev) => (prev.includes(id) ? prev.filter((value) => value !== id) : [...prev, id]));
+    const toggle = (id) => setRemoved((prev) => (prev.includes(id) ? prev.filter((value) => value !== id) : [...prev, id]));
+    // Ticks or unticks every value listed now (the ones found, while searching).
+    const setShown = (ticked) => setRemoved((prev) => {
+        const ids = shown.map((mgr) => String(mgr._id));
+        const others = prev.filter((id) => !ids.includes(id));
+        return ticked ? others : [...others, ...ids];
+    });
+    const shownRemoved = shown.filter((mgr) => removed.includes(String(mgr._id))).length;
 
     const save = async () => {
         setSaving(true);
         try {
-            const res = await userService.updateMgrAccess(user._id, selected, params);
-            onSaved(res.data?.mgrAccess || selected);
+            const res = await userService.updateMgrAccess(user._id, removed, params);
+            onSaved(res.data?.mgrRemoved || removed);
             toast.success(`MGR access of ${user.name} saved`);
         } catch (err) {
             toast.error(err?.response?.data?.message || 'Failed to save MGR access');
@@ -91,20 +91,11 @@ const UserMgrAccess = ({ user, options, params, disabled, onSaved }) => {
         }
     };
 
-    // "MGR 1: IND, IT · MGR 2: OTH" of the ticked values, for the summary line.
-    const summary = MGR_LEVELS
-        .map(({ type, label }) => {
-            const codes = (byLevel[type] || []).filter((mgr) => selected.includes(String(mgr._id))).map((mgr) => mgr.code);
-            return codes.length ? `${label}: ${codes.join(', ')}` : '';
-        })
-        .filter(Boolean)
-        .join(' · ');
-
     const hint = isAdminUser
         ? 'Admins see every MGR value; MGR access does not apply to them.'
-        : selected.length
-            ? `Sees and changes only the serial numbers whose product has ${summary}, in Invoice Bulk Upload and Serial No Transfer (lists, search, filters, exports, history, details, transfers), and the service tickets of those products in Customer Service, plus their own tickets and those of the people reporting to them. Within one MGR any ticked value counts; ticks on two MGRs must both match, but an MGR left blank on the product does not hide it. Products with no MGR at all are shown to everyone.`
-            : 'Nothing ticked: sees every MGR value. Tick values to limit what this user sees.';
+        : removed.length
+            ? `Sees ${mgrAccessSummary(removed, options)}. Serial numbers of products with an unticked value are hidden in Invoice Bulk Upload and Serial No Transfer (lists, search, filters, exports, history, details, transfers), and so are the service tickets of those products in Customer Service, except their own tickets and those of the people reporting to them. Products with no MGR are shown to everyone${isAllowedList ? '' : ', and so are MGR values added later'}.`
+            : `Everything ticked: ${seesNothing ? 'once saved, ' : ''}sees every MGR value, also those added later. Untick a value to remove it from this user.`;
 
     return (
         <div className="rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 p-4 space-y-3">
@@ -123,7 +114,7 @@ const UserMgrAccess = ({ user, options, params, disabled, onSaved }) => {
                         {changed && (
                             <button
                                 type="button"
-                                onClick={() => setSelected(saved)}
+                                onClick={() => setRemoved(saved)}
                                 disabled={saving}
                                 className="px-3 py-1.5 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 rounded-xl text-xs font-bold hover:bg-slate-50 dark:hover:bg-slate-700 disabled:opacity-50 transition-colors"
                             >
@@ -142,14 +133,13 @@ const UserMgrAccess = ({ user, options, params, disabled, onSaved }) => {
                 )}
             </div>
 
-            {removedCount > 0 && !isAdminUser && (
+            {isAllowedList && !isAdminUser && options.length > 0 && (
                 <div className="flex items-start gap-2 p-2.5 rounded-xl bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800 text-[11px] font-semibold text-amber-800 dark:text-amber-300">
                     <MdWarningAmber size={16} className="shrink-0 mt-px" />
                     <span>
-                        {removedCount === 1 ? '1 MGR value' : `${removedCount} MGR values`} of this user {removedCount === 1 ? 'was' : 'were'} deleted from the Product MGR Master.
-                        {saved.length
-                            ? ' Save to drop it from the access.'
-                            : ' Until you save, this user sees no Invoice Bulk Upload or Serial No Transfer data, and only their own service tickets. Tick values and save, or save with nothing ticked to give access to every value.'}
+                        {seesNothing
+                            ? 'The MGR values this user was given were all deleted from the Product MGR Master. Until you save, this user sees no Invoice Bulk Upload or Serial No Transfer data, and only their own service tickets. Save to give the values ticked below.'
+                            : 'This access was saved the earlier way: MGR values added later stay hidden from this user. Save it once and only the unticked values are hidden; new values, and products left blank on these MGRs, are then shown.'}
                     </span>
                 </div>
             )}
@@ -158,7 +148,7 @@ const UserMgrAccess = ({ user, options, params, disabled, onSaved }) => {
                 <>
                     <div className="flex flex-wrap gap-1.5" role="tablist" aria-label="MGR level">
                         {MGR_LEVELS.map(({ type, label }) => {
-                            const count = tickedOn(type);
+                            const count = isAdminUser ? 0 : removedOn(type);
                             const active = level === type;
                             return (
                                 <button
@@ -173,7 +163,7 @@ const UserMgrAccess = ({ user, options, params, disabled, onSaved }) => {
                                 >
                                     {label}
                                     {count > 0 && (
-                                        <span className={`px-1.5 rounded-full text-[10px] ${active ? 'bg-white/25 text-white' : 'bg-primary-100 dark:bg-primary-900 text-primary-700 dark:text-primary-300'}`}>{count}</span>
+                                        <span title={`${count} removed`} className={`px-1.5 rounded-full text-[10px] ${active ? 'bg-white/25 text-white' : 'bg-rose-100 dark:bg-rose-950 text-rose-700 dark:text-rose-300'}`}>-{count}</span>
                                     )}
                                 </button>
                             );
@@ -193,11 +183,22 @@ const UserMgrAccess = ({ user, options, params, disabled, onSaved }) => {
                         </div>
                     )}
 
+                    {shown.length > 1 && !isAdminUser && (
+                        <div className="flex gap-3 text-[11px] font-bold text-primary-600 dark:text-primary-400">
+                            <button type="button" onClick={() => setShown(true)} disabled={locked || !shownRemoved} className="hover:underline disabled:opacity-40 disabled:no-underline">
+                                {term ? 'Tick all found' : 'Tick all'}
+                            </button>
+                            <button type="button" onClick={() => setShown(false)} disabled={locked || shownRemoved === shown.length} className="hover:underline disabled:opacity-40 disabled:no-underline">
+                                {term ? 'Untick all found' : 'Untick all'}
+                            </button>
+                        </div>
+                    )}
+
                     {shown.length ? (
                         <div className="flex flex-wrap gap-2 max-h-56 overflow-y-auto">
                             {shown.map((mgr) => {
                                 const id = String(mgr._id);
-                                const checked = !isAdminUser && selected.includes(id);
+                                const checked = isAdminUser || !removed.includes(id);
                                 return (
                                     <label
                                         key={id}
@@ -228,7 +229,7 @@ const UserMgrAccess = ({ user, options, params, disabled, onSaved }) => {
                 <p className="text-xs text-slate-400">No values in the Product MGR Master yet.</p>
             )}
 
-            {!isAdminUser && savedAll.length > 0 && (
+            {!isAdminUser && (saved.length > 0 || isAllowedList) && (
                 <div className="pt-3 border-t border-slate-100 dark:border-slate-700 space-y-2">
                     <div className="flex flex-wrap items-center gap-2">
                         <button

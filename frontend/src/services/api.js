@@ -405,7 +405,8 @@ export const userService = {
   delete: (id, params) => api.delete(`/users/${id}`, { params }),
   // payload: { permissions } (the full set the user should have) or { customPermissions: {} } (back to role defaults)
   updatePermissions: (id, payload, params) => api.put(`/users/${id}/permissions`, payload, { params }),
-  updateMgrAccess: (id, mgrAccess, params) => api.put(`/users/${id}/mgr-access`, { mgrAccess }, { params }),
+  // mgrRemoved: the MGR values the user no longer sees ([] = sees every value)
+  updateMgrAccess: (id, mgrRemoved, params) => api.put(`/users/${id}/mgr-access`, { mgrRemoved }, { params }),
   getMgrHiddenSerials: (id, params) => api.get(`/users/${id}/mgr-access/hidden-serials`, { params }),
   updateBranches: (id, assignedBranches, params) => api.put(`/users/${id}/branches`, { assignedBranches }, { params }),
 };
@@ -1074,6 +1075,9 @@ export const csmService = {
   getTickets: (params = {}) => api.get("/csm/tickets", { params }),
   getTicketById: (id) => api.get(`/csm/tickets/${id}`),
   createTicket: (data) => api.post("/csm/tickets", data),
+  // The customer typed on a manual ticket: { customerName, mobile, email, branchId }; an existing one
+  // of that name is returned instead of a second one.
+  createTicketCustomer: (data) => api.post("/csm/tickets/customers", data),
   updateTicket: (id, data) => api.put(`/csm/tickets/${id}`, data),
   getTicketBranchOptions: () => api.get('/csm/tickets/branch-options', { cache: false }),
   getTeamMembers: () => api.get("/csm/tickets/team-members", { cache: false }),

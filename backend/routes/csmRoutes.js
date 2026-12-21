@@ -24,6 +24,7 @@ router.get('/reports', protect, csmDashboardController.getReportData);
 // ─── TICKET MANAGEMENT ──────────────────────────────────────────────────────
 router.post('/tickets', protect, ticketController.createTicket);
 router.get('/tickets/customers', protect, withBranchView, ticketController.getTicketCustomers);
+router.post('/tickets/customers', protect, ticketController.createTicketCustomer);
 router.get('/tickets/customer-options', protect, ticketController.getTicketCustomerOptions);
 router.get('/tickets/branch-options', protect, ticketController.getTicketBranchOptions);
 router.get('/tickets/team-members', protect, ticketController.getTeamMembers);

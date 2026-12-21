@@ -149,7 +149,9 @@ const listNames = (names, total) => names.join(', ') + (total > names.length ? `
 /**
  * Why an MGR value cannot be deleted yet, or '' when nothing uses it. Products would keep pointing at
  * the deleted value (shown as blank, but no longer matching anyone's MGR Access), and a user given it
- * in MGR Access would silently lose that level, which widens or empties what they see.
+ * in MGR Access (saved before 2026-12-21, User.mgrAccess) would silently lose that level, which widens
+ * or empties what they see. A value removed from a user (User.mgrRemoved) does not hold it back: with
+ * no product carrying it there is nothing left to hide.
  */
 const mgrInUseMessage = async (mgr) => {
     const Product = require('../models/Product');
