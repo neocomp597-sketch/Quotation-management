@@ -1075,6 +1075,9 @@ export const csmService = {
   getTickets: (params = {}) => api.get("/csm/tickets", { params }),
   getTicketById: (id) => api.get(`/csm/tickets/${id}`),
   createTicket: (data) => api.post("/csm/tickets", data),
+  // The customer typed on a manual ticket: { customerName, mobile, email, branchId }; an existing one
+  // of that name is returned instead of a second one.
+  createTicketCustomer: (data) => api.post("/csm/tickets/customers", data),
   updateTicket: (id, data) => api.put(`/csm/tickets/${id}`, data),
   getTicketBranchOptions: () => api.get('/csm/tickets/branch-options', { cache: false }),
   getTeamMembers: () => api.get("/csm/tickets/team-members", { cache: false }),

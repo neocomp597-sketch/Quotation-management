@@ -11,6 +11,7 @@ const { broadcastCrmUpdate } = require('../config/socket');
 const { mgrAccessCondition, mgr1FilterCondition } = require('../utils/mgrAccess');
 const { reportingTeamOf } = require('../utils/reportingTeam');
 const { tenantStorage } = require('../middlewares/tenantContext');
+const { invalidateCustomerCaches } = require('../utils/cacheInvalidation');
 const Branch = require('../models/Branch');
 
 // A ticket is shown only in its own branch (see models/Ticket.js), but the customer, contact and
@@ -1752,6 +1753,61 @@ exports.getTicketCustomerOptions = async (req, res) => {
     } catch (error) {
         console.error('Get ticket customer options error:', error);
         res.status(500).json({ message: error.message || 'Error fetching customers' });
+    }
+};
+
+/**
+ * The customer of a manual ticket whose name was typed ("+ Enter Manually"): { customerName, mobile,
+ * email, branchId }. Needs only the permission to raise tickets, not the one of Customer Master, which
+ * most employees do not have (client, 2026-12-21). A customer of the ticket's branch with that name is
+ * used as it is; else one is added to the branch. The contact's mobile or email is left out when
+ * another customer has it already: customers may not share them, and the ticket keeps both anyway.
+ */
+exports.createTicketCustomer = async (req, res) => {
+    try {
+        const companyId = req.user?.companyId;
+        const text = (value) => (typeof value === 'string' ? value.trim().replace(/\s+/g, ' ') : '');
+        const name = text(req.body?.customerName);
+        if (!name) return res.status(400).json({ message: 'Customer Name is required' });
+        if (name.length > 200) return res.status(400).json({ message: 'Customer Name is too long (200 characters at most).' });
+
+        const requestedBranch = parseTicketBranch(req.body.branchId);
+        if (requestedBranch.invalid) return res.status(400).json({ message: 'Invalid branch selected' });
+        if (requestedBranch.given && !(await canUseTicketBranch(req.user, requestedBranch.branchId))) {
+            return res.status(403).json({ message: 'You do not have access to the selected branch.' });
+        }
+        const branchId = requestedBranch.branchId || req.user?.activeBranchId || req.user?.branchId || null;
+
+        // The same name whatever its capitals and spacing.
+        const sameName = new RegExp(`^\\s*${name.split(' ').map(escapeRegex).join('\\s+')}\\s*$`, 'i');
+        const existing = await Customer.findOne({
+            companyId,
+            ...(branchId ? { branchId: { $in: [branchId, null] } } : {}),
+            $or: [{ companyName: sameName }, { customerName: sameName }]
+        }).select(TICKET_CUSTOMER_FIELDS).sort({ employeeProfileId: 1, createdAt: 1 }).setOptions(CROSS_BRANCH).lean();
+        if (existing) return res.json(existing);
+
+        const freeValue = async (field, value) => (
+            value && !(await Customer.exists({ companyId, [field]: value }).setOptions(CROSS_BRANCH)) ? value : undefined
+        );
+        const [mobile, email] = await Promise.all([
+            freeValue('mobile', text(req.body.mobile)),
+            freeValue('email', text(req.body.email).toLowerCase())
+        ]);
+        const customer = await Customer.create({
+            companyId,
+            branchId,
+            customerName: name,
+            companyName: name,
+            mobile,
+            email,
+            createdBy: req.user?.id || null
+        });
+        invalidateCustomerCaches().catch((error) => console.error('Cache invalidation error:', error));
+        res.status(201).json(customer);
+    } catch (error) {
+        console.error('Create ticket customer error:', error);
+        res.status(500).json({ message: error.message || 'Error adding the customer' });
     }
 };
 
