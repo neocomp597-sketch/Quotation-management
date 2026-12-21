@@ -29,7 +29,11 @@ const UserSchema = new mongoose.Schema({
     assignedBranches: [{ type: mongoose.Schema.Types.ObjectId, ref: 'Branch' }],
     // Branch the user is currently working in; drives server-side branch scoping (see authMiddleware).
     activeBranchId: { type: mongoose.Schema.Types.ObjectId, ref: 'Branch', default: null },
-    // MGR values the user's Invoice Bulk Upload data is limited to; none = all (utils/mgrAccess.js).
+    // MGR access (utils/mgrAccess.js): everyone sees every MGR value except the ones removed here, so a
+    // value added to the MGR master later is seen without setting anything (client, 2026-12-21).
+    mgrRemoved: [{ type: mongoose.Schema.Types.ObjectId, ref: 'MGR' }],
+    // The way it was saved before 2026-12-21: the only values the user sees; none = all. Still followed
+    // for users saved that way, until their MGR access is saved again (which empties it).
     mgrAccess: [{ type: mongoose.Schema.Types.ObjectId, ref: 'MGR' }],
     status: { type: Boolean, default: true },
     isActive: { type: Boolean, default: true },

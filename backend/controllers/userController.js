@@ -87,7 +87,7 @@ exports.getAllUsers = async (req, res) => {
         const query = withActiveBranchScope(companyId ? { companyId } : {});
 
         const users = await User.find(query)
-            .select('_id name email role reportsTo branchId assignedBranches status companyId customPermissions mgrAccess vendorId createdAt')
+            .select('_id name email role reportsTo branchId assignedBranches status companyId customPermissions mgrRemoved mgrAccess vendorId createdAt')
             .populate('reportsTo', 'name email')
             .populate('branchId', 'name code branchPrefix')
             .populate('assignedBranches', 'name code branchPrefix')
@@ -648,15 +648,20 @@ exports.updateUserPermissions = async (req, res) => {
 };
 
 /**
- * Saves the MGR values one user's Invoice Bulk Upload data is limited to (`mgrAccess`: MGR ids,
- * [] = no limit). Admins are never limited, whatever is saved (utils/mgrAccess.js).
+ * Saves the MGR values removed from one user (`mgrRemoved`: MGR ids, [] = sees every value). An
+ * older list of allowed values (`mgrAccess`) is replaced by it. Admins are never limited, whatever
+ * is saved (utils/mgrAccess.js).
  */
 exports.updateUserMgrAccess = async (req, res) => {
     try {
         const { id } = req.params;
-        const { mgrAccess } = req.body || {};
-        if (!Array.isArray(mgrAccess) || mgrAccess.some((value) => !mongoose.Types.ObjectId.isValid(value))) {
-            return res.status(400).json({ message: 'MGR access must be a list of MGR values' });
+        const { mgrRemoved, mgrAccess } = req.body || {};
+        if (mgrRemoved === undefined && mgrAccess !== undefined) {
+            // A page opened before the change to removed values: its ticks mean the opposite.
+            return res.status(409).json({ message: 'MGR Access has been updated. Reload the page and try again.' });
+        }
+        if (!Array.isArray(mgrRemoved) || mgrRemoved.some((value) => !mongoose.Types.ObjectId.isValid(value))) {
+            return res.status(400).json({ message: 'The removed MGR access must be a list of MGR values' });
         }
 
         const user = await User.findOne({ _id: id, companyId: req.user.companyId });
@@ -664,14 +669,17 @@ exports.updateUserMgrAccess = async (req, res) => {
             return res.status(404).json({ message: 'User not found' });
         }
 
-        const ids = [...new Set(mgrAccess.map(String))];
+        const ids = [...new Set(mgrRemoved.map(String))];
         const mgrs = await MGR.find({ _id: { $in: ids }, companyId: req.user.companyId }).select('mgrType code').lean();
         if (mgrs.length !== ids.length) {
             return res.status(400).json({ message: 'Some of the MGR values no longer exist. Reload the page and try again.' });
         }
 
-        const previous = (user.mgrAccess || []).map(String);
-        await User.updateOne({ _id: user._id }, { $set: { mgrAccess: ids } });
+        const previous = {
+            mgrRemoved: (user.mgrRemoved || []).map(String),
+            ...(user.mgrAccess?.length ? { mgrAccess: user.mgrAccess.map(String) } : {})
+        };
+        await User.updateOne({ _id: user._id }, { $set: { mgrRemoved: ids, mgrAccess: [] } });
 
         try {
             await AuditLog.create({
@@ -680,8 +688,8 @@ exports.updateUserMgrAccess = async (req, res) => {
                 entityId: user._id,
                 userId: req.user.id,
                 userName: req.user.name,
-                oldValue: { mgrAccess: previous },
-                newValue: { mgrAccess: mgrs.map((mgr) => `${mgr.mgrType} ${mgr.code}`) },
+                oldValue: previous,
+                newValue: { mgrRemoved: mgrs.map((mgr) => `${mgr.mgrType} ${mgr.code}`) },
                 reason: `MGR access of ${user.name}`,
                 companyId: user.companyId
             });
@@ -689,7 +697,7 @@ exports.updateUserMgrAccess = async (req, res) => {
             console.warn('[updateUserMgrAccess] Audit log failed:', auditError.message);
         }
 
-        res.json({ _id: user._id, mgrAccess: ids, message: 'MGR access updated successfully' });
+        res.json({ _id: user._id, mgrRemoved: ids, mgrAccess: [], message: 'MGR access updated successfully' });
     } catch (error) {
         console.error('[updateUserMgrAccess] Error:', error.message);
         res.status(500).json({ message: 'Failed to update MGR access', error: error.message });
@@ -715,7 +723,7 @@ exports.getUserMgrHiddenSerials = async (req, res) => {
         if (!branchId || !mongoose.Types.ObjectId.isValid(String(branchId))) {
             return res.status(400).json({ message: 'Select a branch at the top of the screen first.' });
         }
-        const user = await User.findOne({ _id: req.params.id, companyId }).select('name role mgrAccess').lean();
+        const user = await User.findOne({ _id: req.params.id, companyId }).select('name role').lean();
         if (!user) return res.status(404).json({ message: 'User not found' });
 
         const companyOid = new mongoose.Types.ObjectId(String(companyId));

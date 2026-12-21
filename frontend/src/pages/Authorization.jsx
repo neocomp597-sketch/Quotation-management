@@ -12,6 +12,7 @@ import { useAuth } from '../context/AuthContext';
 import Modal from '../components/Modal';
 import PermissionGroupMatrix from '../components/PermissionGroupMatrix';
 import UserMgrAccess from '../components/UserMgrAccess';
+import { mgrAccessSummary, removedMgrIds } from '../utils/mgrAccess';
 import UserBranchAccess from '../components/UserBranchAccess';
 import { isBranchUnrestrictedRole, userBranchIds } from '../utils/userBranches';
 import { childKeysFor, mergeUserPermissions, samePermissions } from '../utils/permissions';
@@ -135,7 +136,6 @@ const Authorization = () => {
             setMgrOptions([]);
         }
     };
-    const mgrById = useMemo(() => Object.fromEntries(mgrOptions.map((mgr) => [String(mgr._id), mgr])), [mgrOptions]);
 
     // Branches offered in each user's Branch Access
     const [branchOptions, setBranchOptions] = useState([]);
@@ -148,16 +148,6 @@ const Authorization = () => {
             setBranchOptions([]);
         }
     };
-    // "MGR 1: IND, IT · MGR 2: OTH" of a user's MGR access, for the badge in the user list.
-    const mgrAccessSummary = (ids = []) => ['MGR1', 'MGR2', 'MGR3', 'MGR4', 'MGR5']
-        .map((type) => {
-            const codes = ids.map((id) => mgrById[String(id)]).filter((mgr) => mgr?.mgrType === type).map((mgr) => mgr.code);
-            return codes.length ? `MGR ${type.slice(3)}: ${codes.join(', ')}` : '';
-        })
-        .filter(Boolean)
-        .join(' · ');
-    const mgrAccessCount = (ids = []) => ids.filter((id) => mgrById[String(id)]).length;
-
     const fetchVendors = async () => {
         setVendorsLoading(true);
         try {
@@ -1028,9 +1018,9 @@ const Authorization = () => {
                                         const isUserDirty = dirtyUserIds.includes(user._id);
                                         const userEnabledCount = enabledCount(effectivePerms);
                                         const hasCustomOverrides = Object.keys(user.customPermissions || {}).length > 0;
-                                        const mgrAccessText = String(user.role || '').toLowerCase() === 'admin'
-                                            ? ''
-                                            : mgrAccessSummary(user.mgrAccess);
+                                        // The MGR values removed from the user, for the badge under the email.
+                                        const mgrRemoved = String(user.role || '').toLowerCase() === 'admin' ? [] : removedMgrIds(user, mgrOptions);
+                                        const mgrAccessText = mgrAccessSummary(mgrRemoved, mgrOptions);
 
                                         if (isEditing) {
                                             return (
@@ -1123,7 +1113,7 @@ const Authorization = () => {
                                                                     title={`Invoice Bulk Upload, Serial No Transfer and Customer Service are limited to: ${mgrAccessText}`}
                                                                 >
                                                                     <span className="shrink-0 text-[10px] font-black uppercase tracking-wider bg-primary-50 dark:bg-primary-950/60 text-primary-700 dark:text-primary-300 border border-primary-200 dark:border-primary-800 px-2 py-0.5 rounded-full">
-                                                                        MGR Access · {mgrAccessCount(user.mgrAccess)}
+                                                                        MGR Access · {mgrRemoved.length} removed
                                                                     </span>
                                                                     <span className="min-w-0 truncate text-[11px] font-semibold text-slate-500 dark:text-slate-400">{mgrAccessText}</span>
                                                                 </div>
@@ -1274,7 +1264,7 @@ const Authorization = () => {
                                                             options={mgrOptions}
                                                             params={companyParams()}
                                                             disabled={isLockedRow || isUpdating}
-                                                            onSaved={(ids) => setUsers((prev) => prev.map((u) => (u._id === user._id ? { ...u, mgrAccess: ids } : u)))}
+                                                            onSaved={(ids) => setUsers((prev) => prev.map((u) => (u._id === user._id ? { ...u, mgrRemoved: ids, mgrAccess: [] } : u)))}
                                                         />
 
                                                         {isUserDirty && (

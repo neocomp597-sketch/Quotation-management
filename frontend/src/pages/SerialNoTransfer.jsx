@@ -272,7 +272,7 @@ const mgrLabel = (mgr) => (mgr.description && mgr.description !== mgr.code ? `${
 // values are offered, as on Invoice Bulk Upload (any other value would show nothing).
 const MgrFilter = ({ level, value, onChange, allowed }) => {
     const all = useMgrOptions(`MGR${level}`);
-    const allowedIds = allowed?.length ? new Set(allowed.map((mgr) => String(mgr._id))) : null;
+    const allowedIds = allowed ? new Set(allowed.map((mgr) => String(mgr._id))) : null;
     const options = allowedIds ? all.filter((mgr) => allowedIds.has(String(mgr._id))) : all;
     return (
         <select value={value} onChange={(e) => onChange(e.target.value)} aria-label={`Filter by MGR ${level}`} className={selectClass}>

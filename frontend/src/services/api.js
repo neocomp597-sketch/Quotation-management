@@ -405,7 +405,8 @@ export const userService = {
   delete: (id, params) => api.delete(`/users/${id}`, { params }),
   // payload: { permissions } (the full set the user should have) or { customPermissions: {} } (back to role defaults)
   updatePermissions: (id, payload, params) => api.put(`/users/${id}/permissions`, payload, { params }),
-  updateMgrAccess: (id, mgrAccess, params) => api.put(`/users/${id}/mgr-access`, { mgrAccess }, { params }),
+  // mgrRemoved: the MGR values the user no longer sees ([] = sees every value)
+  updateMgrAccess: (id, mgrRemoved, params) => api.put(`/users/${id}/mgr-access`, { mgrRemoved }, { params }),
   getMgrHiddenSerials: (id, params) => api.get(`/users/${id}/mgr-access/hidden-serials`, { params }),
   updateBranches: (id, assignedBranches, params) => api.put(`/users/${id}/branches`, { assignedBranches }, { params }),
 };

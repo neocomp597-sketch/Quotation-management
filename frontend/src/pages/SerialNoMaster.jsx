@@ -820,16 +820,18 @@ const SerialNoMaster = () => {
     const filteredAssets = assets;
 
     // Options of each MGR filter: the values assigned to the products of the loaded entries, of
-    // the products the user's MGR access allows (the server's rule, utils/mgrAccess.js: on each
+    // the products the user's MGR access allows (the server's rule, utils/mgrAccess.js: the product
+    // carries none of the values removed from the user; for an older list of allowed values, on each
     // level with values the product has one of them or none, and it matches on at least one level).
     const mgrOptions = useMemo(() => {
+        const carries = (product, [key, values]) => values.some((mgr) => mgr._id === idOf(product[key]));
         const levels = mgrAccess ? Object.entries(mgrAccess).filter(([, values]) => values?.length) : [];
-        const given = (key, product) => levels.find(([level]) => level === key)[1].some((mgr) => mgr._id === idOf(product[key]));
-        const allowed = mgrAccess
-            ? products.filter((product) => levels.length > 0
-                && levels.every(([key]) => !idOf(product[key]) || given(key, product))
-                && levels.some(([key]) => given(key, product)))
-            : products;
+        const isAllowed = mgrAccess?.removed
+            ? (product) => !Object.entries(mgrAccess.removed).some((level) => carries(product, level))
+            : (product) => levels.length > 0
+                && levels.every((level) => !idOf(product[level[0]]) || carries(product, level))
+                && levels.some((level) => carries(product, level));
+        const allowed = mgrAccess ? products.filter(isAllowed) : products;
         return Object.fromEntries(MGR_FIELDS.map(({ key }) => [
             key,
             [...new Set(allowed.map((product) => formatMgrVal(product[key])).filter(Boolean))].sort((a, b) => a.localeCompare(b))
