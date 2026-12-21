@@ -8,8 +8,8 @@ import MgrAccessNotice from '../components/MgrAccessNotice';
 /**
  * MGR Asset Dashboard (Inventory; client 2026-11-30, moved from Quotations 2026-12-01): the Invoice Bulk Upload serial numbers of the
  * working branch, counted per product. MGR1 to MGR5 are the five levels of Product Master; choosing
- * one lists its values (e.g. the MGR1 "IT"), each with the products under it and the count of each
- * product. The server sends the counts once with every product's MGR 1-5 (serialTransferController
+ * one lists its values (e.g. the MGR1 "IT") as Code / Description rows like Product MGR Master, all
+ * closed (client 2026-12-21); a click opens the products under a value with the count of each. The server sends the counts once with every product's MGR 1-5 (serialTransferController
  * mgrAssetSummary), so switching level needs no new request.
  */
 const LEVELS = ['mgr1', 'mgr2', 'mgr3', 'mgr4', 'mgr5'];
@@ -26,7 +26,9 @@ const STATUSES = [
 
 const NONE = 'none';
 const formatCount = (value) => Number(value || 0).toLocaleString('en-IN');
-const mgrName = (mgr) => (mgr ? [mgr.code, mgr.description && mgr.description !== mgr.code ? mgr.description : ''].filter(Boolean).join(' - ') : '');
+const matches = (values, text) => values.some((value) => String(value || '').toLowerCase().includes(text));
+// Chevron, Code, Description, Assets: the heading and every row share these columns.
+const ROW_COLUMNS = 'grid grid-cols-[1.25rem_minmax(0,5rem)_minmax(0,1fr)_auto] sm:grid-cols-[1.25rem_minmax(0,9rem)_minmax(0,1fr)_auto] items-center gap-x-3 px-4';
 const errorText = (err, fallback) => err.response?.data?.message || fallback;
 
 // The values of one level, each with its products and their total; products without a value last.
@@ -36,7 +38,14 @@ const groupsOf = (products, level, mgrById) => {
         const id = product.mgr?.[level] || NONE;
         if (!groups.has(id)) {
             const mgr = id === NONE ? null : mgrById.get(id);
-            groups.set(id, { key: id, name: mgr ? mgrName(mgr) : `No ${levelLabel(level)} in Product Master`, assigned: Boolean(mgr), count: 0, products: [] });
+            groups.set(id, {
+                key: id,
+                code: mgr ? mgr.code || mgr.description : `No ${levelLabel(level)} in Product Master`,
+                description: mgr?.description || '',
+                assigned: Boolean(mgr),
+                count: 0,
+                products: []
+            });
         }
         const group = groups.get(id);
         group.count += product.count;
@@ -44,7 +53,7 @@ const groupsOf = (products, level, mgrById) => {
     });
     return [...groups.values()].sort((a, b) => Number(b.assigned) - Number(a.assigned)
         || b.count - a.count
-        || a.name.localeCompare(b.name, 'en', { sensitivity: 'base' }));
+        || a.code.localeCompare(b.code, 'en', { sensitivity: 'base' }));
 };
 
 const CountPill = ({ value, strong = false }) => (
@@ -62,8 +71,8 @@ const MgrAssetDashboard = () => {
     const [result, setResult] = useState(null);
     const [loading, setLoading] = useState(true);
     const [error, setError] = useState('');
-    // Groups the user closed, per level (every group starts open, showing its products).
-    const [closed, setClosed] = useState({});
+    // Groups the user opened or closed, per view (a level, or one search in it): { [view]: { [group key]: open } }.
+    const [toggled, setToggled] = useState({});
 
     const load = useCallback(async () => {
         setLoading(true);
@@ -90,24 +99,27 @@ const MgrAssetDashboard = () => {
         return [key, { groups: assigned.length, assets: assigned.reduce((sum, group) => sum + group.count, 0) }];
     })), [products, mgrById]);
 
+    const text = search.trim().toLowerCase();
+    // `hit`: a product of the group matches the search, so the group opens to show it.
     const groups = useMemo(() => {
-        const text = search.trim().toLowerCase();
         const all = groupsOf(products, level, mgrById);
         if (!text) return all;
         return all
             .map((group) => {
-                if (group.name.toLowerCase().includes(text)) return group;
-                const matching = group.products.filter((product) => [product.productName, product.productCode].some((value) => String(value || '').toLowerCase().includes(text)));
-                return matching.length ? { ...group, products: matching, count: matching.reduce((sum, product) => sum + product.count, 0) } : null;
+                const matching = group.products.filter((product) => matches([product.productName, product.productCode], text));
+                const hit = matching.length > 0;
+                if (matches([group.code, group.description, `${group.code} - ${group.description}`], text)) return { ...group, hit };
+                return hit ? { ...group, hit, products: matching, count: matching.reduce((sum, product) => sum + product.count, 0) } : null;
             })
             .filter(Boolean);
-    }, [products, level, mgrById, search]);
+    }, [products, level, mgrById, text]);
 
-    const closedHere = closed[level] || {};
-    const isOpen = (group) => !closedHere[group.key];
-    const toggle = (group) => setClosed((all) => ({ ...all, [level]: { ...(all[level] || {}), [group.key]: isOpen(group) } }));
+    // Every group starts closed; a search opens the ones with a matching product.
+    const view = text ? `${level} ${text}` : level;
+    const isOpen = (group) => toggled[view]?.[group.key] ?? Boolean(group.hit);
+    const toggle = (group) => setToggled((all) => ({ ...all, [view]: { ...all[view], [group.key]: !isOpen(group) } }));
     const allOpen = groups.every(isOpen);
-    const setAll = (open) => setClosed((all) => ({ ...all, [level]: open ? {} : Object.fromEntries(groups.map((group) => [group.key, true])) }));
+    const setAll = (open) => setToggled((all) => ({ ...all, [view]: Object.fromEntries(groups.map((group) => [group.key, open])) }));
     const chooseLevel = (key) => setParams((current) => {
         const next = new URLSearchParams(current);
         next.set('level', key);
@@ -204,46 +216,55 @@ const MgrAssetDashboard = () => {
                     )}
 
                     {!loading && !error && groups.length > 0 && (
-                        <div className="space-y-3">
-                            {groups.map((group) => {
-                                const open = isOpen(group);
-                                return (
-                                    <div key={group.key} className="rounded-2xl border border-slate-100 overflow-hidden">
-                                        <button
-                                            type="button"
-                                            onClick={() => toggle(group)}
-                                            aria-expanded={open}
-                                            className={`flex w-full items-center justify-between gap-3 px-4 py-3 text-left ${group.assigned ? 'bg-slate-50/80 hover:bg-slate-100/80' : 'bg-amber-50/60 hover:bg-amber-50'}`}
-                                        >
-                                            <span className="flex min-w-0 items-center gap-2">
-                                                {open ? <MdExpandLess className="shrink-0 text-slate-400" size={20} /> : <MdExpandMore className="shrink-0 text-slate-400" size={20} />}
-                                                <span className={`text-sm font-black break-words ${group.assigned ? 'text-slate-900' : 'text-amber-800'}`}>{group.name}</span>
-                                                <span className="shrink-0 text-[11px] font-semibold text-slate-400">
-                                                    {group.products.length} {group.products.length === 1 ? 'product' : 'products'}
+                        <div>
+                            <div className={`${ROW_COLUMNS} rounded-xl bg-slate-50 py-3 text-xs font-black uppercase tracking-widest text-slate-400`}>
+                                <span aria-hidden="true" />
+                                <span>Code</span>
+                                <span>Description</span>
+                                <span className="min-w-[3rem] text-center">Assets</span>
+                            </div>
+                            <div className="divide-y divide-slate-100">
+                                {groups.map((group) => {
+                                    const open = isOpen(group);
+                                    return (
+                                        <div key={group.key}>
+                                            <button
+                                                type="button"
+                                                onClick={() => toggle(group)}
+                                                aria-expanded={open}
+                                                className={`${ROW_COLUMNS} w-full py-4 text-left transition-colors ${group.assigned ? 'hover:bg-slate-50' : 'bg-amber-50/60 hover:bg-amber-50'}`}
+                                            >
+                                                {open ? <MdExpandLess className="text-slate-400" size={20} /> : <MdExpandMore className="text-slate-400" size={20} />}
+                                                {group.assigned && <span className="text-sm font-bold text-slate-800 break-words">{group.code}</span>}
+                                                <span className={`min-w-0 text-sm break-words ${group.assigned ? 'font-medium text-slate-600' : 'col-span-2 font-bold text-amber-800'}`}>
+                                                    <span className="mr-2">{group.assigned ? group.description : group.code}</span>
+                                                    <span className="inline-block text-[11px] font-semibold text-slate-400">
+                                                        {group.products.length} {group.products.length === 1 ? 'product' : 'products'}
+                                                    </span>
                                                 </span>
-                                            </span>
-                                            <CountPill value={group.count} strong />
-                                        </button>
-                                        {open && (
-                                            <ul className="divide-y divide-slate-100">
-                                                {group.products.map((product) => (
-                                                    <li key={product.key} className="flex items-center justify-between gap-3 px-4 py-2.5 pl-11">
-                                                        <span className="min-w-0">
-                                                            <span className="block text-sm font-semibold text-slate-800 break-words">{product.productName}</span>
-                                                            {product.productCode && product.productCode !== product.productName && (
-                                                                <span className="block text-[11px] font-mono text-slate-400">{product.productCode}</span>
-                                                            )}
-                                                        </span>
-                                                        <CountPill value={product.count} />
-                                                    </li>
-                                                ))}
-                                            </ul>
-                                        )}
-                                    </div>
-                                );
-                            })}
+                                                <CountPill value={group.count} strong />
+                                            </button>
+                                            {open && (
+                                                <ul className="divide-y divide-slate-100 border-t border-slate-100 bg-slate-50/60">
+                                                    {group.products.map((product) => (
+                                                        <li key={product.key} className="flex items-center justify-between gap-3 py-2.5 pl-12 pr-4">
+                                                            <span className="min-w-0">
+                                                                <span className="block text-sm font-semibold text-slate-800 break-words">{product.productName}</span>
+                                                                {product.productCode && product.productCode !== product.productName && (
+                                                                    <span className="block text-[11px] font-mono text-slate-400">{product.productCode}</span>
+                                                                )}
+                                                            </span>
+                                                            <CountPill value={product.count} />
+                                                        </li>
+                                                    ))}
+                                                </ul>
+                                            )}
+                                        </div>
+                                    );
+                                })}
+                            </div>
                             <div className="flex items-center justify-between border-t-2 border-slate-100 px-4 pt-3">
-                                <span className="text-sm font-black text-slate-900">Total{search.trim() ? ' (search)' : ''}</span>
+                                <span className="text-sm font-black text-slate-900">Total{text ? ' (search)' : ''}</span>
                                 <span className="text-sm font-black text-slate-900 tabular-nums">{formatCount(shownTotal)}</span>
                             </div>
                         </div>
