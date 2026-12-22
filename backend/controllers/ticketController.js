@@ -1510,12 +1510,10 @@ exports.addComment = async (req, res) => {
         const ticket = await Ticket.findOne({ _id: req.params.id, companyId });
         if (!ticket) return res.status(404).json({ message: 'Ticket not found' });
 
-        if (!isAdminOrManagerUser(req.user)) {
-            const engineer = await getEngineerForUser(req.user);
-            const ticketEngineerId = ticket.assignedEngineerId?.toString();
-            if (!engineer || !ticketEngineerId || ticketEngineerId !== engineer._id.toString()) {
-                return res.status(403).json({ message: 'Access denied: You can only add comments to complaints assigned to you.' });
-            }
+        // The same people who may edit the ticket: admins and managers, whoever raised it (the
+        // photos of a new ticket are added as a comment right after it is raised), and its engineers.
+        if (!(await canEditTicket(req.user, ticket))) {
+            return res.status(403).json({ message: 'Access denied: You can only add comments to complaints you raised or that are assigned to you.' });
         }
 
         const authorName = req.user?.name || 'Support Executive';
@@ -1550,12 +1548,8 @@ exports.escalateTicket = async (req, res) => {
         const ticket = await Ticket.findOne({ _id: req.params.id, companyId });
         if (!ticket) return res.status(404).json({ message: 'Ticket not found' });
 
-        if (!isAdminOrManagerUser(req.user)) {
-            const engineer = await getEngineerForUser(req.user);
-            const ticketEngineerId = ticket.assignedEngineerId?.toString();
-            if (!engineer || !ticketEngineerId || ticketEngineerId !== engineer._id.toString()) {
-                return res.status(403).json({ message: 'Access denied: You can only escalate complaints assigned to you.' });
-            }
+        if (!(await canEditTicket(req.user, ticket))) {
+            return res.status(403).json({ message: 'Access denied: You can only escalate complaints you raised or that are assigned to you.' });
         }
 
         ticket.escalationLevel += 1;
