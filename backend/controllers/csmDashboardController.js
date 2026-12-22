@@ -486,3 +486,6 @@ exports.getReportData = async (req, res) => {
         res.status(500).json({ message: error.message || 'Error loading report data' });
     }
 };
+
+// CSM Insights (csmInsightsController) counts the same tickets.
+exports.dashboardTicketScope = dashboardTicketScope;

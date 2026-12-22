@@ -6,6 +6,7 @@ import { toast } from 'react-toastify';
 import { useAuth } from '../context/AuthContext';
 import { rememberAnalyticsBranch } from '../hooks/useCSMDashboardFilters';
 import { useTheme } from '../context/ThemeContext';
+import { canSeeCsmInsights } from '../constants/csmInsightsAccess';
 import { useSocket } from '../context/SocketContext';
 import SystemUpdatesModal from './SystemUpdatesModal';
 import ChangePasswordModal from './ChangePasswordModal';
@@ -81,6 +82,7 @@ const searchablePages = [
     { label: 'Employees', path: '/payroll/employees', permissionKey: 'payroll_employees', keywords: ['payroll employees'] },
     { label: 'CSM Dashboard', path: '/csm/dashboard', permissionKey: 'csm_dashboard', keywords: ['service dashboard'] },
     { label: 'CSM Detail Dashboard', path: '/csm/detail-dashboard', permissionKey: 'csm_detail_dashboard', keywords: ['service analytics', 'sla compliance', 'resolution speed', 'engineer performance'] },
+    { label: 'CSM Insights', path: '/csm/insights', onlyFor: canSeeCsmInsights, keywords: ['csm charts', 'ticket insights', 'service insights'] },
     { label: 'Tickets', path: '/csm/tickets', permissionKey: 'csm_tickets', keywords: ['tickets register', 'service tickets'] },
     { label: 'Service Visits', path: '/csm/visits', permissionKey: 'csm_visits', keywords: ['visits'] },
     { label: 'Field Attendance', path: '/csm/field-attendance', permissionKey: 'csm_attendance', keywords: ['field attendance', 'engineer check-in', 'attendance'] },
@@ -576,11 +578,12 @@ const Header = ({ sidebarOpen, toggleSidebar }) => {
 
     const allowedSearchPages = useMemo(() => (
         searchablePages.filter((page) => {
+            if (page.onlyFor) return page.onlyFor(user);
             if (page.superAdminOnly) return isSuperAdmin;
             if (page.adminOnly && !(isAdmin || isSuperAdmin)) return false;
             return page.permissionKey ? hasAccess(page.permissionKey) : true;
         })
-    ), [hasAccess, isAdmin, isSuperAdmin]);
+    ), [hasAccess, isAdmin, isSuperAdmin, user]);
 
     const searchMatches = useMemo(() => {
         const query = normalizeSearchText(searchQuery);

@@ -2,8 +2,10 @@ const express = require('express');
 const router = express.Router();
 const { protect, admin } = require('../middlewares/authMiddleware');
 const { withBranchView } = require('../middlewares/branchView');
+const { onlyCsmInsightsUsers } = require('../config/csmInsightsAccess');
 
 const csmDashboardController = require('../controllers/csmDashboardController');
+const csmInsightsController = require('../controllers/csmInsightsController');
 const ticketController = require('../controllers/ticketController');
 const serviceVisitController = require('../controllers/serviceVisitController');
 const fieldAttendanceController = require('../controllers/fieldAttendanceController');
@@ -20,6 +22,10 @@ router.get('/dashboard/filters', protect, csmDashboardController.getFilterOption
 router.get('/dashboard/branch-summary', protect, withBranchView, csmDashboardController.getBranchSummary);
 router.get('/dashboard', protect, withBranchView, csmDashboardController.getStats);
 router.get('/reports', protect, csmDashboardController.getReportData);
+
+// ─── CSM INSIGHTS (named logins only, config/csmInsightsAccess.js) ──────────
+router.get('/insights/filters', protect, onlyCsmInsightsUsers, withBranchView, csmInsightsController.getInsightFilters);
+router.get('/insights', protect, onlyCsmInsightsUsers, withBranchView, csmInsightsController.getInsights);
 
 // ─── TICKET MANAGEMENT ──────────────────────────────────────────────────────
 router.post('/tickets', protect, ticketController.createTicket);

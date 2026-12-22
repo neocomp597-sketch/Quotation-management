@@ -36,8 +36,9 @@ const ActionDenied = ({ action }) => {
 /**
  * Guards a route by screen permission. `action` ('create' or 'modify') is for new
  * and edit form URLs, so typing them in cannot get past a missing permission.
+ * `allowIf(user)` limits a screen to some logins on top of that (e.g. CSM Insights).
  */
-const PermissionRoute = ({ permissionKey, action, adminOnly, superAdminOnly, children }) => {
+const PermissionRoute = ({ permissionKey, action, adminOnly, superAdminOnly, allowIf, children }) => {
     const { user, isAdmin, isSuperAdmin, permissions, loading, hasAccess, can } = useAuth();
     const location = useLocation();
 
@@ -57,7 +58,7 @@ const PermissionRoute = ({ permissionKey, action, adminOnly, superAdminOnly, chi
         return <Navigate to={fallback} replace />;
     }
 
-    if (superAdminOnly && !isSuperAdmin) {
+    if ((superAdminOnly && !isSuperAdmin) || (allowIf && !allowIf(user))) {
         const fallback = getFallbackRoute(permissions, user);
         if (fallback === location.pathname) {
             return <div className="p-10 text-center text-slate-500 font-bold">Access Denied</div>;

@@ -1069,6 +1069,9 @@ export const csmService = {
   getStats: (params = {}) => api.get("/csm/dashboard", { params }),
   getDashboardFilters: () => api.get("/csm/dashboard/filters"),
   getDashboardBranchSummary: (params = {}) => api.get("/csm/dashboard/branch-summary", { params }),
+  // CSM Insights (named logins only): figures for the filters in `params`, and what the filters offer.
+  getInsights: (params = {}) => api.get("/csm/insights", { params, cache: false }),
+  getInsightFilters: (params = {}) => api.get("/csm/insights/filters", { params, cache: false }),
   getTicketCustomers: (params = {}) => api.get("/csm/tickets/customers", { params }),
   // Customers of the active branch for the Raise Ticket form: { search, limit } (at most 50 a call).
   getTicketCustomerOptions: (params = {}) => api.get("/csm/tickets/customer-options", { params, cache: false }),

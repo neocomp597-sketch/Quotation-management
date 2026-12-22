@@ -265,6 +265,8 @@ const API_PERMISSION_RULES = [
 
     // ── Customer service ──────────────────────────────────────────────────
     { prefix: '/api/csm/dashboard', key: 'csm_dashboard', viewKeys: ['csm_dashboard', 'csm_detail_dashboard'] },
+    // CSM Insights: on top of the login check in config/csmInsightsAccess.js.
+    { prefix: '/api/csm/insights', key: 'csm_dashboard', viewKeys: ['csm_dashboard', 'csm_detail_dashboard'] },
     { prefix: '/api/csm/reports', key: 'csm_reports' },
     {
         prefix: '/api/csm/tickets', key: 'csm_tickets', viewKeys: ['csm_tickets', 'csm_rca', 'csm_visits'],
