@@ -63,7 +63,9 @@ import {
     MdGroups,
     MdStar,
     MdStarBorder,
+    MdDonutLarge,
 } from 'react-icons/md';
+import { canSeeCsmInsights } from '../constants/csmInsightsAccess';
 import { toast } from 'react-toastify';
 import { useAuth } from '../context/AuthContext';
 import { companySettingsService, stockAuditService, userService } from '../services/api';
@@ -370,6 +372,8 @@ const Sidebar = ({ isOpen, toggleSidebar }) => {
             children: [
                 { key: 'csm_dashboard', name: 'CSM Dashboard', icon: <MdDashboard size={18} />, path: '/csm/dashboard' },
                 { key: 'csm_detail_dashboard', name: 'CSM Detail Dashboard', icon: <MdInsights size={18} />, path: '/csm/detail-dashboard' },
+                // Ashok Advani's login only (constants/csmInsightsAccess.js).
+                { key: 'csm_insights', name: 'CSM Insights', icon: <MdDonutLarge size={18} />, path: '/csm/insights', onlyFor: canSeeCsmInsights },
                 { key: 'csm_tickets', name: 'Tickets Register', icon: <MdAssignment size={18} />, path: '/csm/tickets' },
                 { key: 'csm_tickets', name: 'My Tickets', icon: <MdPeople size={18} />, path: '/csm/tickets?tab=my' },
                 { key: 'csm_tickets', name: 'My Team Tickets', icon: <MdAccountTree size={18} />, path: '/csm/tickets?tab=team' },
@@ -451,6 +455,7 @@ const Sidebar = ({ isOpen, toggleSidebar }) => {
                 // place without anyone having to keep the list in order by hand.
                 children: item.children
                     .filter((child) => {
+                        if (child.onlyFor) return child.onlyFor(user);
                         if (child.superAdminOnly) return isSuperAdmin;
                         if (child.alsoForAuditMembers && hasAuditBatches) return true;
                         return child.adminOnly ? (isAdmin || isSuperAdmin) : hasAccess(child.key);
