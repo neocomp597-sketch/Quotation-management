@@ -13,6 +13,8 @@ import MgrAccessNotice from '../components/MgrAccessNotice';
  * mgrAssetSummary), so switching level needs no new request. The MGR1-MGR5 dropdowns (client
  * 2026-12-23, as in Product Master) narrow everything to the products carrying the values picked and
  * show their asset count; each dropdown lists only the values left by the others, with their counts.
+ * Each dropdown sits in its level's card, so every MGR shows once (client 2026-12-23: a separate
+ * row of dropdowns above the cards showed the MGRs twice).
  */
 const LEVELS = ['mgr1', 'mgr2', 'mgr3', 'mgr4', 'mgr5'];
 const levelLabel = (level) => level.toUpperCase();
@@ -60,7 +62,7 @@ const groupsOf = (products, level, mgrById) => {
 
 // Whether a product carries every MGR value picked (`except`: one level left out, for its own dropdown).
 const fitsPicked = (product, picked, except) => LEVELS.every((key) => key === except || !picked[key] || product.mgr?.[key] === picked[key]);
-const SELECT_CLASS = 'w-full px-3 py-2.5 rounded-xl border border-slate-200 bg-slate-50 text-xs font-bold text-slate-700 outline-none focus:ring-2 focus:ring-primary-500/20 focus:border-primary-500';
+const SELECT_CLASS = 'w-full px-3 py-2.5 rounded-xl border text-xs font-bold outline-none focus:ring-2 focus:ring-primary-500/20 focus:border-primary-500 disabled:opacity-60';
 
 const CountPill = ({ value, strong = false }) => (
     <span className={`shrink-0 min-w-[3rem] rounded-full px-3 py-0.5 text-center text-sm font-black tabular-nums ${strong ? 'bg-primary-600 text-white' : 'bg-primary-50 text-primary-700'}`}>
@@ -195,72 +197,66 @@ const MgrAssetDashboard = () => {
 
             <MgrAccessNotice mgrAccess={result?.mgrAccess} noun="serial numbers" />
 
-            <div className="bg-white rounded-[2rem] shadow-sm border border-slate-100 p-4 sm:p-6 space-y-4">
-                <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-[repeat(5,minmax(0,1fr))_auto] gap-3 items-end">
-                    {LEVELS.map((key) => (
-                        <label key={key} className="min-w-0">
-                            <span className="text-[10px] font-black text-slate-400 uppercase tracking-widest ml-1 mb-1.5 block">Filter {levelLabel(key)}</span>
-                            <select
-                                value={picked[key]}
-                                onChange={(e) => pickMgr(key, e.target.value)}
-                                disabled={loading && !result}
-                                className={`${SELECT_CLASS} ${picked[key] ? 'border-primary-400 bg-primary-50 text-primary-800' : ''}`}
-                            >
-                                <option value="">All {levelLabel(key)}</option>
-                                {mgrOptions[key].map((option) => <option key={option.id} value={option.id}>{option.label}</option>)}
-                            </select>
-                        </label>
-                    ))}
-                    {pickedLevels.length > 0 && (
-                        <button type="button" onClick={clearPicked} className="justify-self-start px-4 py-2.5 text-[10px] font-black text-rose-600 uppercase tracking-widest hover:bg-rose-50 rounded-xl">
-                            Clear all
-                        </button>
-                    )}
-                </div>
-
-                {pickedLevels.length > 0 && result && (
-                    <div className="rounded-2xl border border-primary-200 bg-primary-50 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3" aria-live="polite">
-                        <div className="min-w-0">
-                            <p className="text-[10px] font-black uppercase tracking-widest text-primary-700">Assets with the MGR picked</p>
-                            <p className="mt-2 flex flex-wrap gap-1.5">
-                                {pickedLevels.map((key) => (
-                                    <span key={key} className="rounded-full bg-white border border-primary-200 px-2.5 py-0.5 text-xs font-bold text-slate-700">
-                                        {levelLabel(key)}: {mgrOptions[key].find((option) => option.id === picked[key])?.code}
-                                    </span>
-                                ))}
-                            </p>
-                        </div>
-                        <div className="sm:text-right shrink-0">
-                            <p className="text-3xl font-black text-primary-700 tabular-nums leading-none">{formatCount(pickedAssets)}</p>
-                            <p className="mt-1 text-xs font-semibold text-slate-500">
-                                {pickedAssets === 1 ? 'asset' : 'assets'} in {formatCount(shownProducts.length)} {shownProducts.length === 1 ? 'product' : 'products'}{statusLabel && status ? ` · ${statusLabel}` : ''}
-                            </p>
-                        </div>
-                    </div>
-                )}
-            </div>
-
-            <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3" role="tablist" aria-label="MGR level">
+            {/* One card per MGR level: the top opens its list below, the dropdown filters by one of its values. */}
+            <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3">
                 {LEVELS.map((key) => {
                     const active = key === level;
                     const totals = levelTotals[key];
                     return (
-                        <button
+                        <div
                             key={key}
-                            type="button"
-                            role="tab"
-                            aria-selected={active}
-                            onClick={() => chooseLevel(key)}
-                            className={`rounded-2xl border p-4 text-left transition-colors ${active ? 'border-primary-500 bg-primary-50 ring-2 ring-primary-500/20' : 'border-slate-200 bg-white hover:border-primary-300'}`}
+                            className={`rounded-2xl border p-3 sm:p-4 transition-colors ${active ? 'border-primary-500 bg-primary-50 ring-2 ring-primary-500/20' : 'border-slate-200 bg-white hover:border-primary-300'}`}
                         >
-                            <span className={`block text-lg font-black ${active ? 'text-primary-700' : 'text-slate-900'}`}>{levelLabel(key)}</span>
-                            <span className="block text-xs font-semibold text-slate-500">
-                                {loading && !result ? '...' : `${formatCount(totals.groups)} ${totals.groups === 1 ? 'group' : 'groups'} · ${formatCount(totals.assets)} assets`}
-                            </span>
-                        </button>
+                            <button
+                                type="button"
+                                aria-pressed={active}
+                                onClick={() => chooseLevel(key)}
+                                title={`List the products by ${levelLabel(key)}`}
+                                className="block w-full rounded-lg text-left outline-none focus-visible:ring-2 focus-visible:ring-primary-500"
+                            >
+                                <span className={`block text-lg font-black ${active ? 'text-primary-700' : 'text-slate-900'}`}>{levelLabel(key)}</span>
+                                <span className="block text-xs font-semibold text-slate-500">
+                                    {loading && !result ? '...' : `${formatCount(totals.groups)} ${totals.groups === 1 ? 'group' : 'groups'} · ${formatCount(totals.assets)} assets`}
+                                </span>
+                            </button>
+                            <select
+                                value={picked[key]}
+                                onChange={(e) => pickMgr(key, e.target.value)}
+                                disabled={loading && !result}
+                                aria-label={`Filter ${levelLabel(key)}`}
+                                className={`mt-3 ${SELECT_CLASS} ${picked[key] ? 'border-primary-500 bg-white text-primary-800' : 'border-slate-200 bg-slate-50 text-slate-700'}`}
+                            >
+                                <option value="">All {levelLabel(key)}</option>
+                                {mgrOptions[key].map((option) => <option key={option.id} value={option.id}>{option.label}</option>)}
+                            </select>
+                        </div>
                     );
                 })}
             </div>
+
+            {pickedLevels.length > 0 && result && (
+                <div className="rounded-2xl border border-primary-200 bg-primary-50 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3" aria-live="polite">
+                    <div className="min-w-0">
+                        <p className="text-[10px] font-black uppercase tracking-widest text-primary-700">Assets with the MGR picked</p>
+                        <p className="mt-2 flex flex-wrap items-center gap-1.5">
+                            {pickedLevels.map((key) => (
+                                <span key={key} className="rounded-full bg-white border border-primary-200 px-2.5 py-0.5 text-xs font-bold text-slate-700">
+                                    {levelLabel(key)}: {mgrOptions[key].find((option) => option.id === picked[key])?.code}
+                                </span>
+                            ))}
+                            <button type="button" onClick={clearPicked} className="px-2.5 py-0.5 text-[10px] font-black text-rose-600 uppercase tracking-widest hover:bg-rose-50 rounded-full">
+                                Clear all
+                            </button>
+                        </p>
+                    </div>
+                    <div className="sm:text-right shrink-0">
+                        <p className="text-3xl font-black text-primary-700 tabular-nums leading-none">{formatCount(pickedAssets)}</p>
+                        <p className="mt-1 text-xs font-semibold text-slate-500">
+                            {pickedAssets === 1 ? 'asset' : 'assets'} in {formatCount(shownProducts.length)} {shownProducts.length === 1 ? 'product' : 'products'}{statusLabel && status ? ` · ${statusLabel}` : ''}
+                        </p>
+                    </div>
+                </div>
+            )}
 
             <div className="bg-white rounded-[2rem] shadow-sm border border-slate-100 overflow-hidden">
                 <div className="p-4 sm:p-6 space-y-4">
