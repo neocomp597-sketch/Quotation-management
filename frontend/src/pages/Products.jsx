@@ -903,15 +903,16 @@ const Products = ({ initialTab = 'products', isCreatePage, isEditPage }) => {
     });
 
     // Extract unique MGRs maintained in Product Master for filters
-    const getUsedMGRs = (mgrKey) => {
-        const usedMap = new Map();
-        products.forEach(p => {
+    // The Filter MGR dropdowns offer every active value of Product MGR Master (client, 2026-12-23:
+    // they offered only the values of the products on the page, e.g. 2 of the 7 MGR 2), plus a value
+    // no longer active that a product in the list still carries.
+    const getMgrFilterOptions = (mgrKey) => {
+        const options = new Map((mgrsData[mgrKey] || []).map((mgr) => [String(mgr._id), mgr]));
+        products.forEach((p) => {
             const mgr = p[mgrKey];
-            if (mgr && mgr._id) {
-                usedMap.set(mgr._id, mgr);
-            }
+            if (mgr?._id && !options.has(String(mgr._id))) options.set(String(mgr._id), mgr);
         });
-        return Array.from(usedMap.values()).sort((a, b) => a.code?.localeCompare(b.code));
+        return [...options.values()].sort((a, b) => String(a.code || '').localeCompare(String(b.code || ''), 'en', { sensitivity: 'base', numeric: true }));
     };
 
     const handleAttributeFilterChange = (attrId) => {
@@ -1128,7 +1129,7 @@ const Products = ({ initialTab = 'products', isCreatePage, isEditPage }) => {
                             <div className="flex flex-wrap gap-4">
                                 {[1, 2, 3, 4, 5].map(num => {
                                     const mgrKey = `mgr${num}`;
-                                    const usedOptions = getUsedMGRs(mgrKey);
+                                    const usedOptions = getMgrFilterOptions(mgrKey);
                                     return (
                                         <div key={mgrKey} className="flex-1 min-w-[140px]">
                                             <label className="text-[10px] font-black text-slate-400 uppercase tracking-widest ml-1 mb-2 block">Filter MGR {num}</label>

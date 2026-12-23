@@ -61,6 +61,9 @@ const STATUS_FILTER_OPTIONS = [
     { value: 'closed_tickets', label: 'Closed Tickets (Resolved + Closed)' },
     ...['Open', 'Assigned', 'In Progress', 'Pending Customer', 'Resolved', 'Closed', 'Escalated'].map((status) => ({ value: status, label: status }))
 ];
+// Ticked when the register opens without a status (client, 2026-12-23). A ticket matching any one is
+// listed, so with "Open Tickets (In Process)" ticked every ticket still in process shows, In Progress too.
+const DEFAULT_STATUS_FILTER = ['open_tickets', 'Open', 'Assigned', 'Pending Customer', 'Escalated'].join(',');
 
 // Who the ticket is assigned to (client, 2026-12-19): the engineer, then anyone an older assignment
 // put on it with them. A list without the engineer is left over from before a reassignment.
@@ -339,7 +342,8 @@ const CSMTickets = () => {
         try { localStorage.setItem('csm.ticketsPageSize', String(size)); } catch { /* not kept */ }
     };
     const [search, setSearch] = useState('');
-    // Opened without a status, the register lists the tickets still open (client, 2026-12-07); a
+    // Opened without a status, the register lists the tickets still open (client, 2026-12-07), with
+    // the statuses of DEFAULT_STATUS_FILTER ticked (client, 2026-12-23); a
     // dashboard card's own filter (created / resolved today, unassigned, SLA breached, a customer)
     // keeps every status, as the card counted. "All Statuses" picked by hand is kept as status=all.
     const statusFromUrl = (params) => {
@@ -347,7 +351,7 @@ const CSMTickets = () => {
         if (status === 'all') return '';
         if (status !== null) return status;
         const cardFilter = ['unassigned', 'slaBreached', 'resolvedOn', 'createdOn', 'customerId'].some((key) => params.get(key));
-        return cardFilter ? '' : 'open_tickets';
+        return cardFilter ? '' : DEFAULT_STATUS_FILTER;
     };
     const [filterStatus, setFilterStatus] = useState(() => statusFromUrl(searchParams));
     // The status picked is kept in the URL too (client, 2026-11-26: it must stay applied until
