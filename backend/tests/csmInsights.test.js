@@ -168,17 +168,34 @@ test('more than ten complaint types: the rest are one Others row', () => {
     assert.equal(result.range.openEnded, true);
 });
 
+test('Created: the tickets an engineer raised; one who only raised tickets still gets a row', () => {
+    const meena = oid();
+    const tickets = [ticket({ status: 'Closed', assignedEngineerId: engineer, closedAt: hoursAgo(1) }), ticket({})];
+    const raised = new Map([[String(engineer), { name: 'Ravi', count: 2 }], [String(meena), { name: 'Meena', count: 1 }]]);
+    const result = buildInsights({ tickets, closedInRange: [], previous: null, names, now, from: null, to: null, raised });
+    assert.deepEqual(result.engineers.map(({ name, created, assigned, closed }) => ({ name, created, assigned, closed })), [
+        { name: 'Ravi', created: 2, assigned: 1, closed: 1 },
+        { name: 'Meena', created: 1, assigned: 0, closed: 0 }
+    ]);
+    // Without anything raised, every row says 0.
+    const plain = buildInsights({ tickets, closedInRange: [], previous: null, names, now, from: null, to: null });
+    assert.deepEqual(plain.engineers.map(({ name, created }) => [name, created]), [['Ravi', 0]]);
+});
+
 // ─── The request ─────────────────────────────────────────────────────────────
 const product = oid();
 const mgrIt = oid();
+// What a test makes the database answer, per model: an array, or a function of the query.
+let answers = {};
 const db = install((query) => {
     const name = query.model.modelName;
+    if (answers[name]) return typeof answers[name] === 'function' ? answers[name](query) : answers[name];
     if (name === 'Ticket' && query.op === 'find') return [];
     if (name === 'Product' && query.op === 'distinct') return [product];
     return [];
 });
 after(() => db.restore());
-beforeEach(() => db.reset());
+beforeEach(() => { db.reset(); answers = {}; });
 
 const getInsights = async (query) => {
     const res = makeRes();
@@ -212,4 +229,70 @@ test('a malformed date is answered with 400, not a server error', async () => {
     const res = await quietly(() => getInsights({ from: '31-12-2026' }));
     assert.equal(res.statusCode, 400);
     assert.match(res.body.message, /From date/);
+});
+
+// ─── Created: who raised the tickets ────────────────────────────────────────
+const raviLogin = oid();
+const meenaLogin = oid();
+const adminLogin = oid();
+const meenaProfile = oid();
+const meenaEngineer = oid();
+const engineerDocs = [
+    { _id: engineer, name: 'Ravi', email: 'ravi@stelmec.com', employeeId: null },
+    { _id: meenaEngineer, name: 'Meena', email: 'meena.old@stelmec.com', employeeId: meenaProfile }
+];
+const loginDocs = [
+    // Matched by email (any case), and by employee profile.
+    { _id: raviLogin, email: 'Ravi@Stelmec.com', employeeProfileId: null },
+    { _id: meenaLogin, email: 'meena@stelmec.com', employeeProfileId: meenaProfile },
+    { _id: adminLogin, email: 'admin@stelmec.com', employeeProfileId: null }
+];
+
+test('Created counts the tickets in view raised by each engineer\'s own login', async () => {
+    const raisedTickets = [
+        ticket({ assignedEngineerId: engineer, createdBy: raviLogin }),
+        ticket({ createdBy: meenaLogin }),
+        ticket({ createdBy: adminLogin }),
+        ticket({ createdBy: null })
+    ];
+    answers = {
+        Ticket: (query) => (query.op === 'find' ? raisedTickets : []),
+        User: (query) => (query.getFilter()._id ? loginDocs : []),
+        Engineer: engineerDocs
+    };
+    const res = await getInsights({});
+    assert.equal(res.statusCode, 200, JSON.stringify(res.body));
+    assert.deepEqual(res.body.engineers.map(({ name, created, assigned }) => ({ name, created, assigned })), [
+        { name: 'Ravi', created: 1, assigned: 1 },
+        { name: 'Meena', created: 1, assigned: 0 }
+    ]);
+    // Only the company's own logins and engineer records are looked at.
+    const [users] = db.queries('User', 'find');
+    assert.equal(String(users.getFilter().companyId), String(companyId));
+    assert.deepEqual(users.getFilter()._id.$in.map(String).sort(), [raviLogin, meenaLogin, adminLogin].map(String).sort());
+    assert.equal(String(db.queries('Engineer', 'find')[0].getFilter().companyId), String(companyId));
+});
+
+test('with an engineer picked, Created counts what they raised whoever it is assigned to', async () => {
+    answers = {
+        Ticket: (query) => {
+            if (query.op !== 'find') return [];
+            const filter = query.getFilter();
+            return filter.$and?.some((c) => c.createdBy)
+                ? [ticket({ createdBy: raviLogin }), ticket({ createdBy: raviLogin, assignedEngineerId: meenaEngineer })]
+                : [ticket({ assignedEngineerId: engineer, createdBy: adminLogin })];
+        },
+        User: (query) => (query.getFilter().$or ? [loginDocs[0]] : []),
+        Engineer: (query) => (query.getFilter()._id ? [engineerDocs[0]] : engineerDocs)
+    };
+    const res = await getInsights({ from: '2026-12-01', to: '2026-12-31', engineers: String(engineer) });
+    assert.equal(res.statusCode, 200, JSON.stringify(res.body));
+    assert.deepEqual(res.body.engineers.map(({ name, created, assigned }) => ({ name, created, assigned })), [
+        { name: 'Ravi', created: 2, assigned: 1 }
+    ]);
+    const raisedQuery = db.queries('Ticket', 'find').find((query) => query.getFilter().$and?.some((c) => c.createdBy));
+    const conditions = raisedQuery.getFilter().$and;
+    assert.deepEqual(conditions.find((c) => c.createdBy).createdBy.$in.map(String), [String(raviLogin)]);
+    assert.equal(conditions.some((c) => c.assignedEngineerId), false);
+    assert.ok(conditions.find((c) => c.createdAt), 'the same period');
 });
