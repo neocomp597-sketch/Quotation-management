@@ -522,7 +522,7 @@ const LandingPage = () => {
                     <div className="max-w-[1280px] mx-auto grid lg:grid-cols-2 gap-16 items-center">
                         <div className="z-10 text-left">
                             <h1 className="text-4xl lg:text-5xl font-extrabold text-[#191c1e] mb-4 leading-tight">
-                                Win More Deals with <span className="emerald-gradient-text">Better Quotes.</span>
+                                Grow Your Business with <span className="emerald-gradient-text">Better Quotes.</span>
                             </h1>
                             <p className="text-[#3c4a42] text-base mb-8 max-w-lg leading-relaxed">
                                 ARCRM is the all-in-one enterprise quotation and CRM platform to create quotations, manage customers, automate approvals, track sales, and grow revenue.
