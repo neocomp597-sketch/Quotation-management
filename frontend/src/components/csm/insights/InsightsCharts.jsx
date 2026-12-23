@@ -493,7 +493,7 @@ export const SlaPanel = ({ sla, noSla, metPct, colors, activeSla, onSelect }) =>
 // ─── Engineers ──────────────────────────────────────────────────────────────
 export const EngineerBoard = ({ engineers, unassigned, onSelect, isSelected }) => {
     const [expanded, setExpanded] = useState(false);
-    if (!engineers.length) return <Empty>No ticket in view is assigned to an engineer.</Empty>;
+    if (!engineers.length) return <Empty>No ticket in view is assigned to or raised by an engineer.</Empty>;
     const maxClosed = Math.max(...engineers.map((row) => row.closed), 1);
     const cards = expanded ? engineers : engineers.slice(0, 5);
     const tableRows = expanded ? engineers : engineers.slice(0, 10);
@@ -513,6 +513,7 @@ export const EngineerBoard = ({ engineers, unassigned, onSelect, isSelected }) =
                                     <span className="text-[13px] font-bold text-slate-900 dark:text-white tabular-nums">{fmtCount(row.closed)}<span className="ml-1 text-[11px] font-medium text-slate-500">closed</span></span>
                                 </span>
                                 <span className="mt-1.5 flex flex-wrap gap-x-3 gap-y-0.5 pl-8 text-[11px] text-slate-500 dark:text-slate-400">
+                                    <span>{fmtCount(row.created)} created</span>
                                     <span>{fmtCount(row.assigned)} assigned</span>
                                     <span>{fmtCount(row.open)} open</span>
                                     <span>Avg {fmtHours(row.avgResolutionHours)}</span>
@@ -530,6 +531,7 @@ export const EngineerBoard = ({ engineers, unassigned, onSelect, isSelected }) =
                     <thead>
                         <tr className="text-xs text-slate-500 dark:text-slate-400 border-b border-slate-200 dark:border-slate-700">
                             <th className="text-left font-semibold py-2 pr-3">Engineer</th>
+                            <th className="text-right font-semibold py-2 px-3" title="Tickets the engineer raised from their own login">Created</th>
                             <th className="text-right font-semibold py-2 px-3">Assigned</th>
                             <th className="text-right font-semibold py-2 px-3">Open</th>
                             <th className="text-left font-semibold py-2 px-3 w-[28%]">Closed</th>
@@ -553,6 +555,7 @@ export const EngineerBoard = ({ engineers, unassigned, onSelect, isSelected }) =
                                             {row.name}
                                         </button>
                                     </td>
+                                    <td className="py-2 px-3 text-right tabular-nums">{fmtCount(row.created)}</td>
                                     <td className="py-2 px-3 text-right tabular-nums">{fmtCount(row.assigned)}</td>
                                     <td className="py-2 px-3 text-right tabular-nums">{fmtCount(row.open)}</td>
                                     <td className="py-2 px-3">

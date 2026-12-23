@@ -356,7 +356,7 @@ const CSMInsights = () => {
                             <AttentionList rows={data.attention} onOpen={(row) => navigate(`/csm/tickets/${row.id}`)} />
                         </Card>
 
-                        <Card title="Engineers" subtitle="By tickets closed. Tap an engineer to see only their tickets." className="lg:col-span-2">
+                        <Card title="Engineers" subtitle="By tickets closed. Created = tickets the engineer raised from their own login. Tap an engineer to see only the tickets assigned to them." className="lg:col-span-2">
                             <EngineerBoard
                                 engineers={data.engineers}
                                 unassigned={k.unassigned}

@@ -3,6 +3,7 @@ const Ticket = require('../models/Ticket');
 const Branch = require('../models/Branch');
 const Priority = require('../models/Priority');
 const Engineer = require('../models/Engineer');
+const User = require('../models/User');
 const TicketCategory = require('../models/TicketCategory');
 const ComplaintType = require('../models/ComplaintType');
 const Customer = require('../models/Customer');
@@ -41,7 +42,7 @@ const CROSS_BRANCH = { bypassBranch: true };
 
 const TICKET_FIELDS = [
     'ticketNo', 'issueTitle', 'status', 'priorityId', 'source', 'complaintType', 'categoryId', 'branchId',
-    'assignedEngineerId', 'productId', 'customerId', 'createdAt', 'resolvedAt', 'closedAt', 'slaResolutionDue',
+    'assignedEngineerId', 'productId', 'customerId', 'createdBy', 'createdAt', 'resolvedAt', 'closedAt', 'slaResolutionDue',
     'isSlaBreached', 'isFirstCallResolved', 'escalationLevel', 'feedback.rating'
 ].join(' ');
 const DONE_FIELDS = 'status resolvedAt closedAt slaResolutionDue isSlaBreached';
@@ -127,7 +128,10 @@ const textCondition = (field, { values, none }) => (
     values.length || none ? { [field]: { $in: [...values, ...(none ? [null, ''] : [])] } } : null
 );
 
-/** The database conditions of the filters other than the dates and SLA (worked out per ticket). */
+/**
+ * The database conditions of the filters other than the dates, SLA (worked out per ticket) and
+ * engineer (engineerCondition: the Created column looks past it).
+ */
 const filterConditions = async (filters) => {
     const conditions = [
         idCondition('branchId', filters.branches),
@@ -136,12 +140,12 @@ const filterConditions = async (filters) => {
         textCondition('source', filters.sources),
         textCondition('complaintType', filters.complaintTypes),
         idCondition('categoryId', filters.categories),
-        idCondition('assignedEngineerId', filters.engineers),
         // Tickets of the products carrying any of the MGR 1 values picked.
         filters.mgr1.length ? await accessCondition({ mgr1: filters.mgr1 }) : null
     ];
     return conditions.filter(Boolean);
 };
+const engineerCondition = (filters) => idCondition('assignedEngineerId', filters.engineers);
 
 const withConditions = (base, ...conditions) => {
     const all = [...(base.$and || []), ...conditions.filter(Boolean)];
@@ -256,9 +260,10 @@ const histogram = (values, buckets) => buckets.map((bucket, index) => ({
 /**
  * Everything the screen shows, worked out from the tickets raised in the period (`tickets`), those
  * resolved or closed in it (`closedInRange`, for the trend), those of the period before (`previous`,
- * null when the period is open-ended) and the names of what they refer to (`names`).
+ * null when the period is open-ended), the names of what they refer to (`names`) and, per engineer,
+ * the tickets their own login raised (`raised`: engineer id -> { name, count }; the Created column).
  */
-const buildInsights = ({ tickets, closedInRange, previous, names, now, from, to }) => {
+const buildInsights = ({ tickets, closedInRange, previous, names, now, from, to, raised = new Map() }) => {
     const name = (map, id, fallback = NOT_SET) => (id ? map.get(String(id)) || fallback : fallback);
     const open = tickets.filter((ticket) => !NOT_OPEN.has(ticket.status));
     const done = tickets.filter((ticket) => DONE.has(ticket.status));
@@ -315,9 +320,10 @@ const buildInsights = ({ tickets, closedInRange, previous, names, now, from, to 
     });
 
     const engineerStats = new Map();
+    const engineerRow = (id, engineerName) => ({ id, name: engineerName, created: 0, assigned: 0, open: 0, closed: 0, hours: [], met: 0, breached: 0, ratings: [] });
     tickets.filter((ticket) => ticket.assignedEngineerId).forEach((ticket) => {
         const id = idOf(ticket.assignedEngineerId);
-        const row = engineerStats.get(id) || { id, name: name(names.engineers, id, 'Deleted engineer'), assigned: 0, open: 0, closed: 0, hours: [], met: 0, breached: 0, ratings: [] };
+        const row = engineerStats.get(id) || engineerRow(id, name(names.engineers, id, 'Deleted engineer'));
         row.assigned += 1;
         if (DONE.has(ticket.status)) row.closed += 1;
         else if (!NOT_OPEN.has(ticket.status)) row.open += 1;
@@ -330,9 +336,16 @@ const buildInsights = ({ tickets, closedInRange, previous, names, now, from, to 
         if (rating >= 1 && rating <= 5) row.ratings.push(rating);
         engineerStats.set(id, row);
     });
+    // An engineer who raised tickets but has none assigned still gets a row.
+    raised.forEach(({ name: engineerName, count }, id) => {
+        const row = engineerStats.get(id) || engineerRow(id, engineerName);
+        row.created = count;
+        engineerStats.set(id, row);
+    });
     const engineers = [...engineerStats.values()]
-        .sort((a, b) => b.closed - a.closed || b.assigned - a.assigned || a.name.localeCompare(b.name))
-        .slice(0, 15)
+        .sort((a, b) => b.closed - a.closed || b.assigned - a.assigned || b.created - a.created || a.name.localeCompare(b.name))
+        // Every engineer, so one who only raises tickets is not cut off (the screen shows 10, then Show all).
+        .slice(0, 200)
         .map(({ hours, met, breached, ratings, ...row }) => ({
             ...row,
             avgResolutionHours: round1(average(hours)),
@@ -445,12 +458,60 @@ const loadNames = async (tickets) => {
     };
 };
 
+/**
+ * Engineers' own logins, matched as My Tickets matches them (ticketController): the engineer record
+ * of the login's employee profile, else the one with the login's email. Given `userIds` (who raised
+ * tickets) or `engineerIds` (the engineers picked); answers login id -> { id, name } of its engineer.
+ */
+const engineerLogins = async (companyId, { userIds = [], engineerIds = [] }) => {
+    const emailOf = (doc) => textOf(doc.email).toLowerCase();
+    const withCase = (emails) => [...new Set(emails.flatMap((email) => [email, email.toLowerCase()]))];
+    let users = [];
+    let engineers = [];
+    if (userIds.length) {
+        users = await User.find({ _id: { $in: userIds }, companyId }).select('email employeeProfileId').lean();
+        const emails = users.map((user) => textOf(user.email)).filter(Boolean);
+        const profiles = users.map((user) => user.employeeProfileId).filter(Boolean);
+        if (!emails.length && !profiles.length) return new Map();
+        engineers = await Engineer.find({ companyId, $or: [{ email: { $in: withCase(emails) } }, { employeeId: { $in: profiles } }] })
+            .select('name email employeeId').setOptions(CROSS_BRANCH).lean();
+    } else if (engineerIds.length) {
+        engineers = await Engineer.find({ companyId, _id: { $in: engineerIds } }).select('name email employeeId').setOptions(CROSS_BRANCH).lean();
+        const emails = engineers.map((engineer) => textOf(engineer.email)).filter(Boolean);
+        const profiles = engineers.map((engineer) => engineer.employeeId).filter(Boolean);
+        if (!emails.length && !profiles.length) return new Map();
+        users = await User.find({ companyId, $or: [{ email: { $in: withCase(emails) } }, { employeeProfileId: { $in: profiles } }] })
+            .select('email employeeProfileId').lean();
+    }
+    const logins = new Map();
+    users.forEach((user) => {
+        const engineer = (user.employeeProfileId && engineers.find((doc) => idOf(doc.employeeId) === idOf(user.employeeProfileId)))
+            || (emailOf(user) && engineers.find((doc) => emailOf(doc) === emailOf(user)));
+        if (engineer) logins.set(idOf(user._id), { id: idOf(engineer._id), name: engineer.name });
+    });
+    return logins;
+};
+
+/** Per engineer, how many of `tickets` their own login raised: engineer id -> { name, count }. */
+const countRaised = (tickets, logins) => {
+    const raised = new Map();
+    tickets.forEach((ticket) => {
+        const engineer = logins.get(idOf(ticket.createdBy));
+        if (!engineer) return;
+        const row = raised.get(engineer.id) || { name: engineer.name, count: 0 };
+        row.count += 1;
+        raised.set(engineer.id, row);
+    });
+    return raised;
+};
+
 exports.getInsights = async (req, res) => {
     try {
         const filters = parseFilters(req.query);
         const now = new Date();
         const { createdAt: _createdAt, ...scope } = await dashboardTicketScope(req);
-        const base = withConditions(scope, ...(await filterConditions(filters)));
+        const otherFilters = await filterConditions(filters);
+        const base = withConditions(scope, ...otherFilters, engineerCondition(filters));
 
         const start = filters.from ? istStart(filters.from) : null;
         const end = filters.to ? istStart(addDays(filters.to, 1)) : null;
@@ -468,6 +529,24 @@ exports.getInsights = async (req, res) => {
 
         const keep = passesSla(filters.sla, now);
         const inView = tickets.filter(keep);
+
+        // Created: the tickets in view that an engineer's own login raised. With engineers picked,
+        // the tickets in view are the ones assigned to them, so what they raised is looked up apart.
+        const picked = filters.engineers.ids;
+        let raisedTickets = inView;
+        let logins;
+        if (picked.length) {
+            logins = await engineerLogins(req.user.companyId, { engineerIds: picked });
+            raisedTickets = logins.size
+                ? (await Ticket.find(withConditions(scope, ...otherFilters, createdBetween(start, end), {
+                    createdBy: { $in: [...logins.keys()].map((id) => new mongoose.Types.ObjectId(id)) }
+                })).select(TICKET_FIELDS).lean()).filter(keep)
+                : [];
+        } else {
+            const creators = [...new Set(inView.map((ticket) => idOf(ticket.createdBy)).filter(Boolean))];
+            logins = creators.length ? await engineerLogins(req.user.companyId, { userIds: creators }) : new Map();
+        }
+
         res.json(buildInsights({
             tickets: inView,
             closedInRange: closedInRange.filter(keep),
@@ -475,7 +554,8 @@ exports.getInsights = async (req, res) => {
             names: await loadNames(inView),
             now,
             from: filters.from,
-            to: filters.to
+            to: filters.to,
+            raised: countRaised(raisedTickets, logins)
         }));
     } catch (error) {
         if (error.status) return res.status(error.status).json({ message: error.message });

@@ -7,6 +7,7 @@ import { useAuth } from '../context/AuthContext';
 import { rememberAnalyticsBranch } from '../hooks/useCSMDashboardFilters';
 import { useTheme } from '../context/ThemeContext';
 import { canSeeCsmInsights } from '../constants/csmInsightsAccess';
+import { buildMenuStructure, filterMenuStructure } from './sidebarMenu';
 import { useSocket } from '../context/SocketContext';
 import SystemUpdatesModal from './SystemUpdatesModal';
 import ChangePasswordModal from './ChangePasswordModal';
@@ -95,11 +96,13 @@ const searchablePages = [
     { label: 'System Updates', path: '/system-updates', superAdminOnly: true, keywords: ['updates', 'release notes'] },
 ];
 
-const normalizeSearchText = (value) => value.trim().toLowerCase();
+const normalizeSearchText = (value) => String(value || '').trim().toLowerCase().replace(/\s+/g, ' ');
+// Typed text used inside a RegExp: "(", "+" or "*" must match themselves, not break the search.
+const escapeRegExp = (value) => value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
 const HighlightText = ({ text, query }) => {
     if (!query || !text) return <span>{text}</span>;
-    const parts = String(text).split(new RegExp(`(${query})`, 'gi'));
+    const parts = String(text).split(new RegExp(`(${escapeRegExp(query)})`, 'gi'));
     return (
         <span>
             {parts.map((part, i) =>
@@ -576,18 +579,39 @@ const Header = ({ sidebarOpen, toggleSidebar }) => {
         ? [systemUpdateNotification, ...notifications]
         : notifications;
 
-    const allowedSearchPages = useMemo(() => (
-        searchablePages.filter((page) => {
-            if (page.onlyFor) return page.onlyFor(user);
-            if (page.superAdminOnly) return isSuperAdmin;
-            if (page.adminOnly && !(isAdmin || isSuperAdmin)) return false;
-            return page.permissionKey ? hasAccess(page.permissionKey) : true;
-        })
-    ), [hasAccess, isAdmin, isSuperAdmin, user]);
+    // Every page of the side menu the user can open (sidebarMenu.jsx, so a new menu page is found
+    // without being added here), plus the extra pages and search words of searchablePages.
+    const allowedSearchPages = useMemo(() => {
+        const menu = buildMenuStructure({ isAdmin, isSuperAdmin });
+        const pagesOf = (item) => (item.type === 'group' ? item.children : [item]);
+        const menuPaths = new Set(menu.flatMap(pagesOf).map((page) => page.path));
+        const pages = new Map();
+        filterMenuStructure(menu, { user, isAdmin, isSuperAdmin, hasAccess }).forEach((item) => {
+            pagesOf(item).forEach((page) => {
+                if (pages.has(page.path)) return;
+                pages.set(page.path, { label: page.name, path: page.path, group: item.type === 'group' ? item.name : '', keywords: [] });
+            });
+        });
+        searchablePages.forEach((page) => {
+            const listed = pages.get(page.path);
+            if (listed) {
+                listed.keywords.push(page.label, ...(page.keywords || []));
+                return;
+            }
+            // A menu page the user cannot open stays out, whatever this list says.
+            if (menuPaths.has(page.path)) return;
+            if (page.onlyFor ? !page.onlyFor(user)
+                : page.superAdminOnly ? !isSuperAdmin
+                    : (page.adminOnly && !(isAdmin || isSuperAdmin)) || (page.permissionKey && !hasAccess(page.permissionKey))) return;
+            pages.set(page.path, { ...page, group: '', keywords: [...(page.keywords || [])] });
+        });
+        return [...pages.values()];
+    }, [hasAccess, isAdmin, isSuperAdmin, user]);
 
     const searchMatches = useMemo(() => {
         const query = normalizeSearchText(searchQuery);
         if (!query) return [];
+        const words = query.split(' ');
 
         return allowedSearchPages
             .map((page) => {
@@ -595,15 +619,18 @@ const Header = ({ sidebarOpen, toggleSidebar }) => {
                 const exactMatch = terms.some((term) => term === query || term === `${query}s` || `${term}s` === query);
                 const startsWithMatch = terms.some((term) => term.startsWith(query));
                 const includesMatch = terms.some((term) => term.includes(query));
+                // Words in any order, the menu group included: "flowchart master", "inventory dashboard".
+                const allText = [...terms, normalizeSearchText(page.group)].join(' ');
+                const wordsMatch = words.length > 1 && words.every((word) => allText.includes(word));
 
                 if (exactMatch) return { ...page, score: 3 };
                 if (startsWithMatch) return { ...page, score: 2 };
-                if (includesMatch) return { ...page, score: 1 };
+                if (includesMatch || wordsMatch) return { ...page, score: 1 };
                 return null;
             })
             .filter(Boolean)
-            .sort((a, b) => b.score - a.score || a.label.localeCompare(b.label))
-            .slice(0, 5);
+            .sort((a, b) => b.score - a.score || a.label.localeCompare(b.label) || a.group.localeCompare(b.group))
+            .slice(0, 8);
     }, [allowedSearchPages, searchQuery]);
 
     const goToSearchMatch = (path) => {
@@ -711,7 +738,7 @@ const Header = ({ sidebarOpen, toggleSidebar }) => {
                                                              <span className="text-xs font-black text-slate-900 dark:text-slate-100 group-hover:text-primary-600 transition-colors">
                                                                  <HighlightText text={page.label} query={searchQuery} />
                                                              </span>
-                                                             <span className="text-[9px] font-bold text-slate-400 uppercase tracking-widest">{page.path}</span>
+                                                             <span className="text-[9px] font-bold text-slate-400 uppercase tracking-widest">{page.group || page.path}</span>
                                                          </button>
 
                                                          {submodules.length > 0 && (
