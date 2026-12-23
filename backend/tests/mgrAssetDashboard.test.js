@@ -15,6 +15,11 @@ const laptops = { _id: oid(), code: 'LAP', description: 'Laptops' };
 const laptop = { _id: oid(), productCode: 'LAP-01', productName: 'Laptop', description: '', mgr1: it, mgr2: laptops };
 const monitor = { _id: oid(), productCode: 'MON-22', productName: 'Monitor', description: '', mgr1: it };
 const deletedProductId = oid();
+// Product MGR Master: the values above and two no serial carries yet.
+const ais = { _id: oid(), mgrType: 'MGR2', code: 'AIS', description: 'Air Insulated' };
+const rmu = { _id: oid(), mgrType: 'MGR2', code: 'RMU', description: '' };
+const master = [{ ...it, mgrType: 'MGR1' }, { ...laptops, mgrType: 'MGR2' }, ais, rmu];
+let saved; // the request user's saved MGR access
 
 // What the Asset aggregation answers: counts per linked product, per code of unlinked serials.
 const rows = [
@@ -34,15 +39,20 @@ const db = install((query) => {
         // Unlinked serials are matched by product code (loadProductsByCode)
         return filter.$or.some((condition) => condition.productCode.test('MON-22')) ? [monitor] : [];
     }
+    if (name === 'MGR' && query.op === 'find') {
+        const ids = query.getFilter()._id?.$in?.map(String);
+        return ids ? master.filter((mgr) => ids.includes(String(mgr._id))) : master;
+    }
+    if (name === 'User' && query.op === 'findOne') return saved;
     return [];
 });
 after(() => db.restore());
-beforeEach(() => db.reset());
+beforeEach(() => { db.reset(); saved = null; });
 
 const admin = { id: String(oid()), companyId, role: 'admin', name: 'Admin' };
-const summary = async (query = {}) => {
+const summary = async (query = {}, user = admin) => {
     const res = makeRes();
-    await serialTransfers.mgrAssetSummary({ user: admin, query }, res);
+    await serialTransfers.mgrAssetSummary({ user, query }, res);
     return res;
 };
 
@@ -63,8 +73,27 @@ test('each product carries its MGR 1-5 ids, with the MGR values listed once', as
     assert.equal(byName.Monitor.mgr.mgr1, String(it._id));
     assert.equal(byName['Mystery item'].mgr.mgr1, null);
     assert.equal(byName['Old printer'].mgr.mgr1, null);
-    assert.deepEqual(body.mgrs.map((mgr) => [mgr.level, mgr.code]).sort(), [['mgr1', 'IT'], ['mgr2', 'LAP']]);
+    assert.deepEqual(body.mgrs.filter((mgr) => mgr.code === 'IT' || mgr.code === 'LAP').map((mgr) => [mgr.level, mgr.code]).sort(), [['mgr1', 'IT'], ['mgr2', 'LAP']]);
+    assert.equal(new Set(body.mgrs.map((mgr) => mgr._id)).size, body.mgrs.length);
     assert.equal(body.mgrAccess, null);
+});
+
+test('every active value of Product MGR Master is listed for the dropdowns, also one no serial carries', async () => {
+    const { body } = await summary();
+    assert.deepEqual(body.mgrs.map((mgr) => [mgr.level, mgr.code]).sort(), [['mgr1', 'IT'], ['mgr2', 'AIS'], ['mgr2', 'LAP'], ['mgr2', 'RMU']]);
+    assert.deepEqual(body.mgrs.find((mgr) => mgr.code === 'AIS'), { _id: String(ais._id), level: 'mgr2', code: 'AIS', description: 'Air Insulated' });
+    // The company's values, the inactive ones left out
+    const [masterQuery] = db.queries('MGR', 'find');
+    assert.deepEqual(masterQuery.getFilter(), { companyId, status: { $ne: 'Inactive' } });
+});
+
+test("a value removed from the user's MGR access is not offered", async () => {
+    const userId = oid();
+    saved = { _id: userId, mgrRemoved: [ais._id], mgrAccess: [] };
+    const { statusCode, body } = await summary({}, { id: String(userId), companyId, role: 'employee', name: 'Asha' });
+    assert.equal(statusCode, 200, JSON.stringify(body));
+    assert.deepEqual(body.mgrs.map((mgr) => mgr.code).sort(), ['IT', 'LAP', 'RMU']);
+    assert.deepEqual(body.mgrAccess.removed.mgr2.map((mgr) => mgr.code), ['AIS']);
 });
 
 test('the status filter goes into the aggregation, and an unknown status is refused', async () => {

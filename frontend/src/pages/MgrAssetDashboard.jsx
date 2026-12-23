@@ -12,9 +12,11 @@ import MgrAccessNotice from '../components/MgrAccessNotice';
  * closed (client 2026-12-21); a click opens the products under a value with the count of each. The server sends the counts once with every product's MGR 1-5 (serialTransferController
  * mgrAssetSummary), so switching level needs no new request. The MGR1-MGR5 dropdowns (client
  * 2026-12-23, as in Product Master) narrow everything to the products carrying the values picked and
- * show their asset count; each dropdown lists only the values left by the others, with their counts.
+ * show their asset count; each dropdown lists every value of its level in Product MGR Master (client
+ * 2026-12-24, as Product Master now does), with the assets left by the other dropdowns, 0 for none.
  * Each dropdown sits in its level's card, so every MGR shows once (client 2026-12-23: a separate
- * row of dropdowns above the cards showed the MGRs twice).
+ * row of dropdowns above the cards showed the MGRs twice). Products without a value of the level
+ * are left out of its list (client 2026-12-24: no "No MGR1 in Product Master" row).
  */
 const LEVELS = ['mgr1', 'mgr2', 'mgr3', 'mgr4', 'mgr5'];
 const levelLabel = (level) => level.toUpperCase();
@@ -28,36 +30,26 @@ const STATUSES = [
     { value: 'SCRAPPED', label: 'Scrapped' },
 ];
 
-const NONE = 'none';
 const formatCount = (value) => Number(value || 0).toLocaleString('en-IN');
 const matches = (values, text) => values.some((value) => String(value || '').toLowerCase().includes(text));
 // Chevron, Code, Description, Assets: the heading and every row share these columns.
 const ROW_COLUMNS = 'grid grid-cols-[1.25rem_minmax(0,5rem)_minmax(0,1fr)_auto] sm:grid-cols-[1.25rem_minmax(0,9rem)_minmax(0,1fr)_auto] items-center gap-x-3 px-4';
 const errorText = (err, fallback) => err.response?.data?.message || fallback;
 
-// The values of one level, each with its products and their total; products without a value last.
+// The values of one level, each with its products and their total; products without a value of it are left out.
 const groupsOf = (products, level, mgrById) => {
     const groups = new Map();
     products.forEach((product) => {
-        const id = product.mgr?.[level] || NONE;
-        if (!groups.has(id)) {
-            const mgr = id === NONE ? null : mgrById.get(id);
-            groups.set(id, {
-                key: id,
-                code: mgr ? mgr.code || mgr.description : `No ${levelLabel(level)} in Product Master`,
-                description: mgr?.description || '',
-                assigned: Boolean(mgr),
-                count: 0,
-                products: []
-            });
+        const mgr = mgrById.get(product.mgr?.[level]);
+        if (!mgr) return;
+        if (!groups.has(mgr._id)) {
+            groups.set(mgr._id, { key: mgr._id, code: mgr.code || mgr.description, description: mgr.description || '', count: 0, products: [] });
         }
-        const group = groups.get(id);
+        const group = groups.get(mgr._id);
         group.count += product.count;
         group.products.push(product);
     });
-    return [...groups.values()].sort((a, b) => Number(b.assigned) - Number(a.assigned)
-        || b.count - a.count
-        || a.code.localeCompare(b.code, 'en', { sensitivity: 'base' }));
+    return [...groups.values()].sort((a, b) => b.count - a.count || a.code.localeCompare(b.code, 'en', { sensitivity: 'base' }));
 };
 
 // Whether a product carries every MGR value picked (`except`: one level left out, for its own dropdown).
@@ -107,9 +99,9 @@ const MgrAssetDashboard = () => {
     const shownProducts = useMemo(() => products.filter((product) => fitsPicked(product, picked)), [products, picked]);
     const pickedAssets = shownProducts.reduce((sum, product) => sum + product.count, 0);
 
-    // Each dropdown: the values of its level among the products the other dropdowns leave, with their asset counts.
+    // Each dropdown: every value of its level, with the assets of the products the other dropdowns leave.
     const mgrOptions = useMemo(() => Object.fromEntries(LEVELS.map((key) => {
-        const counts = new Map();
+        const counts = new Map((result?.mgrs || []).filter((mgr) => mgr.level === key).map((mgr) => [mgr._id, 0]));
         products.forEach((product) => {
             const id = product.mgr?.[key];
             if (id && fitsPicked(product, picked, key)) counts.set(id, (counts.get(id) || 0) + product.count);
@@ -122,12 +114,12 @@ const MgrAssetDashboard = () => {
             return { id, count, code, label: `${code}${description ? ` – ${description}` : ''} (${formatCount(count)})` };
         });
         return [key, options.sort((a, b) => a.code.localeCompare(b.code, 'en', { sensitivity: 'base', numeric: true }))];
-    })), [products, picked, mgrById]);
+    })), [result, products, picked, mgrById]);
 
     // Tab cards: how many values each level has and how many serials carry one of them.
     const levelTotals = useMemo(() => Object.fromEntries(LEVELS.map((key) => {
-        const assigned = groupsOf(shownProducts, key, mgrById).filter((group) => group.assigned);
-        return [key, { groups: assigned.length, assets: assigned.reduce((sum, group) => sum + group.count, 0) }];
+        const valueGroups = groupsOf(shownProducts, key, mgrById);
+        return [key, { groups: valueGroups.length, assets: valueGroups.reduce((sum, group) => sum + group.count, 0) }];
     })), [shownProducts, mgrById]);
 
     const text = search.trim().toLowerCase();
@@ -294,7 +286,8 @@ const MgrAssetDashboard = () => {
                         <p className="p-10 text-center text-sm text-slate-500">
                             {!products.length
                                 ? `No serial numbers${branchName ? ` in ${branchName}` : ''}${status ? ' with this status' : ''}.`
-                                : shownProducts.length ? 'Nothing matches this search.' : 'No serial numbers carry the MGR values picked.'}
+                                : !shownProducts.length ? 'No serial numbers carry the MGR values picked.'
+                                    : text ? 'Nothing matches this search.' : `No serial numbers carry a ${levelLabel(level)} value.`}
                         </p>
                     )}
 
@@ -315,12 +308,12 @@ const MgrAssetDashboard = () => {
                                                 type="button"
                                                 onClick={() => toggle(group)}
                                                 aria-expanded={open}
-                                                className={`${ROW_COLUMNS} w-full py-4 text-left transition-colors ${group.assigned ? 'hover:bg-slate-50' : 'bg-amber-50/60 hover:bg-amber-50'}`}
+                                                className={`${ROW_COLUMNS} w-full py-4 text-left transition-colors hover:bg-slate-50`}
                                             >
                                                 {open ? <MdExpandLess className="text-slate-400" size={20} /> : <MdExpandMore className="text-slate-400" size={20} />}
-                                                {group.assigned && <span className="text-sm font-bold text-slate-800 break-words">{group.code}</span>}
-                                                <span className={`min-w-0 text-sm break-words ${group.assigned ? 'font-medium text-slate-600' : 'col-span-2 font-bold text-amber-800'}`}>
-                                                    <span className="mr-2">{group.assigned ? group.description : group.code}</span>
+                                                <span className="text-sm font-bold text-slate-800 break-words">{group.code}</span>
+                                                <span className="min-w-0 text-sm font-medium text-slate-600 break-words">
+                                                    <span className="mr-2">{group.description}</span>
                                                     <span className="inline-block text-[11px] font-semibold text-slate-400">
                                                         {group.products.length} {group.products.length === 1 ? 'product' : 'products'}
                                                     </span>
