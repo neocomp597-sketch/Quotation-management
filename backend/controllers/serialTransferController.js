@@ -7,7 +7,7 @@ const Branch = require('../models/Branch');
 const Counter = require('../models/Counter');
 const Customer = require('../models/Customer');
 const Product = require('../models/Product');
-require('../models/MGR'); // populated through Product mgr1..mgr5
+const MGR = require('../models/MGR'); // populated through Product mgr1..mgr5; listed whole by the MGR Asset Dashboard
 const SerialTransfer = require('../models/SerialTransfer');
 const SerialBranchTransfer = require('../models/SerialBranchTransfer');
 const { MGR_KEYS, formatMgrVal, productMgrPopulate, applyProductMgrs } = require('../utils/productMgr');
@@ -507,7 +507,9 @@ exports.listSerials = async (req, res) => {
  * filter) counted per product, each product with its MGR 1-5 from Product Master, so the screen
  * groups the same counts under any level without asking again. A serial whose product is not
  * linked is matched by product code, as the list does; one with no product at all is its own row
- * with no MGR.
+ * with no MGR. `mgrs` lists the values the products carry and every other active value of Product
+ * MGR Master (client 2026-12-24: the MGR dropdowns offer all of them), apart from those the user's
+ * MGR access hides.
  */
 exports.mgrAssetSummary = async (req, res) => {
     try {
@@ -566,6 +568,19 @@ exports.mgrAssetSummary = async (req, res) => {
                 count: row.count,
                 mgr
             });
+        });
+
+        // The values no serial carries yet. A level the user's access names keeps only the values left
+        // to them there (products carrying another value of it are hidden); other levels keep them all.
+        const master = await MGR.find({ companyId: req.user.companyId, status: { $ne: 'Inactive' } })
+            .select('mgrType code description').lean();
+        master.forEach((value) => {
+            const level = String(value.mgrType || '').toLowerCase();
+            const id = String(value._id);
+            if (!MGR_KEYS.includes(level) || mgrs.has(id)) return;
+            const allowed = mgrAccess?.[level];
+            if (Array.isArray(allowed) && !allowed.some((allowedId) => String(allowedId) === id)) return;
+            mgrs.set(id, { _id: id, level, code: cleanText(value.code), description: cleanText(value.description) });
         });
 
         return res.json({
