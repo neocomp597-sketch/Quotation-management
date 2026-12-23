@@ -10,7 +10,9 @@ import MgrAccessNotice from '../components/MgrAccessNotice';
  * working branch, counted per product. MGR1 to MGR5 are the five levels of Product Master; choosing
  * one lists its values (e.g. the MGR1 "IT") as Code / Description rows like Product MGR Master, all
  * closed (client 2026-12-21); a click opens the products under a value with the count of each. The server sends the counts once with every product's MGR 1-5 (serialTransferController
- * mgrAssetSummary), so switching level needs no new request.
+ * mgrAssetSummary), so switching level needs no new request. The MGR1-MGR5 dropdowns (client
+ * 2026-12-23, as in Product Master) narrow everything to the products carrying the values picked and
+ * show their asset count; each dropdown lists only the values left by the others, with their counts.
  */
 const LEVELS = ['mgr1', 'mgr2', 'mgr3', 'mgr4', 'mgr5'];
 const levelLabel = (level) => level.toUpperCase();
@@ -56,6 +58,10 @@ const groupsOf = (products, level, mgrById) => {
         || a.code.localeCompare(b.code, 'en', { sensitivity: 'base' }));
 };
 
+// Whether a product carries every MGR value picked (`except`: one level left out, for its own dropdown).
+const fitsPicked = (product, picked, except) => LEVELS.every((key) => key === except || !picked[key] || product.mgr?.[key] === picked[key]);
+const SELECT_CLASS = 'w-full px-3 py-2.5 rounded-xl border border-slate-200 bg-slate-50 text-xs font-bold text-slate-700 outline-none focus:ring-2 focus:ring-primary-500/20 focus:border-primary-500';
+
 const CountPill = ({ value, strong = false }) => (
     <span className={`shrink-0 min-w-[3rem] rounded-full px-3 py-0.5 text-center text-sm font-black tabular-nums ${strong ? 'bg-primary-600 text-white' : 'bg-primary-50 text-primary-700'}`}>
         {formatCount(value)}
@@ -66,6 +72,10 @@ const MgrAssetDashboard = () => {
     const { activeBranch } = useAuth();
     const [params, setParams] = useSearchParams();
     const level = LEVELS.includes(params.get('level')) ? params.get('level') : 'mgr1';
+    // The MGR values picked in the dropdowns, kept in the address like the level.
+    const pickedKey = LEVELS.map((key) => params.get(key) || '').join('|');
+    const picked = useMemo(() => Object.fromEntries(pickedKey.split('|').map((id, index) => [LEVELS[index], id])), [pickedKey]);
+    const pickedLevels = LEVELS.filter((key) => picked[key]);
     const [status, setStatus] = useState('');
     const [search, setSearch] = useState('');
     const [result, setResult] = useState(null);
@@ -92,17 +102,36 @@ const MgrAssetDashboard = () => {
 
     const products = useMemo(() => result?.products || [], [result]);
     const mgrById = useMemo(() => new Map((result?.mgrs || []).map((mgr) => [mgr._id, mgr])), [result]);
+    const shownProducts = useMemo(() => products.filter((product) => fitsPicked(product, picked)), [products, picked]);
+    const pickedAssets = shownProducts.reduce((sum, product) => sum + product.count, 0);
+
+    // Each dropdown: the values of its level among the products the other dropdowns leave, with their asset counts.
+    const mgrOptions = useMemo(() => Object.fromEntries(LEVELS.map((key) => {
+        const counts = new Map();
+        products.forEach((product) => {
+            const id = product.mgr?.[key];
+            if (id && fitsPicked(product, picked, key)) counts.set(id, (counts.get(id) || 0) + product.count);
+        });
+        if (picked[key] && !counts.has(picked[key])) counts.set(picked[key], 0);
+        const options = [...counts].map(([id, count]) => {
+            const mgr = mgrById.get(id);
+            const code = mgr?.code || mgr?.description || 'Not in these assets';
+            const description = mgr?.description && mgr.description !== code ? mgr.description : '';
+            return { id, count, code, label: `${code}${description ? ` – ${description}` : ''} (${formatCount(count)})` };
+        });
+        return [key, options.sort((a, b) => a.code.localeCompare(b.code, 'en', { sensitivity: 'base', numeric: true }))];
+    })), [products, picked, mgrById]);
 
     // Tab cards: how many values each level has and how many serials carry one of them.
     const levelTotals = useMemo(() => Object.fromEntries(LEVELS.map((key) => {
-        const assigned = groupsOf(products, key, mgrById).filter((group) => group.assigned);
+        const assigned = groupsOf(shownProducts, key, mgrById).filter((group) => group.assigned);
         return [key, { groups: assigned.length, assets: assigned.reduce((sum, group) => sum + group.count, 0) }];
-    })), [products, mgrById]);
+    })), [shownProducts, mgrById]);
 
     const text = search.trim().toLowerCase();
     // `hit`: a product of the group matches the search, so the group opens to show it.
     const groups = useMemo(() => {
-        const all = groupsOf(products, level, mgrById);
+        const all = groupsOf(shownProducts, level, mgrById);
         if (!text) return all;
         return all
             .map((group) => {
@@ -112,10 +141,10 @@ const MgrAssetDashboard = () => {
                 return hit ? { ...group, hit, products: matching, count: matching.reduce((sum, product) => sum + product.count, 0) } : null;
             })
             .filter(Boolean);
-    }, [products, level, mgrById, text]);
+    }, [shownProducts, level, mgrById, text]);
 
     // Every group starts closed; a search opens the ones with a matching product.
-    const view = text ? `${level} ${text}` : level;
+    const view = `${level} ${pickedKey} ${text}`;
     const isOpen = (group) => toggled[view]?.[group.key] ?? Boolean(group.hit);
     const toggle = (group) => setToggled((all) => ({ ...all, [view]: { ...all[view], [group.key]: !isOpen(group) } }));
     const allOpen = groups.every(isOpen);
@@ -125,6 +154,17 @@ const MgrAssetDashboard = () => {
         next.set('level', key);
         return next;
     }, { replace: true });
+    const pickMgr = (key, id) => setParams((current) => {
+        const next = new URLSearchParams(current);
+        if (id) next.set(key, id); else next.delete(key);
+        return next;
+    }, { replace: true });
+    const clearPicked = () => setParams((current) => {
+        const next = new URLSearchParams(current);
+        LEVELS.forEach((key) => next.delete(key));
+        return next;
+    }, { replace: true });
+    const statusLabel = STATUSES.find((option) => option.value === status)?.label;
 
     const shownTotal = groups.reduce((sum, group) => sum + group.count, 0);
     const branchName = activeBranch?.name || activeBranch?.code || '';
@@ -154,6 +194,51 @@ const MgrAssetDashboard = () => {
             </div>
 
             <MgrAccessNotice mgrAccess={result?.mgrAccess} noun="serial numbers" />
+
+            <div className="bg-white rounded-[2rem] shadow-sm border border-slate-100 p-4 sm:p-6 space-y-4">
+                <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-[repeat(5,minmax(0,1fr))_auto] gap-3 items-end">
+                    {LEVELS.map((key) => (
+                        <label key={key} className="min-w-0">
+                            <span className="text-[10px] font-black text-slate-400 uppercase tracking-widest ml-1 mb-1.5 block">Filter {levelLabel(key)}</span>
+                            <select
+                                value={picked[key]}
+                                onChange={(e) => pickMgr(key, e.target.value)}
+                                disabled={loading && !result}
+                                className={`${SELECT_CLASS} ${picked[key] ? 'border-primary-400 bg-primary-50 text-primary-800' : ''}`}
+                            >
+                                <option value="">All {levelLabel(key)}</option>
+                                {mgrOptions[key].map((option) => <option key={option.id} value={option.id}>{option.label}</option>)}
+                            </select>
+                        </label>
+                    ))}
+                    {pickedLevels.length > 0 && (
+                        <button type="button" onClick={clearPicked} className="justify-self-start px-4 py-2.5 text-[10px] font-black text-rose-600 uppercase tracking-widest hover:bg-rose-50 rounded-xl">
+                            Clear all
+                        </button>
+                    )}
+                </div>
+
+                {pickedLevels.length > 0 && result && (
+                    <div className="rounded-2xl border border-primary-200 bg-primary-50 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3" aria-live="polite">
+                        <div className="min-w-0">
+                            <p className="text-[10px] font-black uppercase tracking-widest text-primary-700">Assets with the MGR picked</p>
+                            <p className="mt-2 flex flex-wrap gap-1.5">
+                                {pickedLevels.map((key) => (
+                                    <span key={key} className="rounded-full bg-white border border-primary-200 px-2.5 py-0.5 text-xs font-bold text-slate-700">
+                                        {levelLabel(key)}: {mgrOptions[key].find((option) => option.id === picked[key])?.code}
+                                    </span>
+                                ))}
+                            </p>
+                        </div>
+                        <div className="sm:text-right shrink-0">
+                            <p className="text-3xl font-black text-primary-700 tabular-nums leading-none">{formatCount(pickedAssets)}</p>
+                            <p className="mt-1 text-xs font-semibold text-slate-500">
+                                {pickedAssets === 1 ? 'asset' : 'assets'} in {formatCount(shownProducts.length)} {shownProducts.length === 1 ? 'product' : 'products'}{statusLabel && status ? ` · ${statusLabel}` : ''}
+                            </p>
+                        </div>
+                    </div>
+                )}
+            </div>
 
             <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3" role="tablist" aria-label="MGR level">
                 {LEVELS.map((key) => {
@@ -211,7 +296,9 @@ const MgrAssetDashboard = () => {
 
                     {!loading && !error && groups.length === 0 && (
                         <p className="p-10 text-center text-sm text-slate-500">
-                            {products.length ? 'Nothing matches this search.' : `No serial numbers${branchName ? ` in ${branchName}` : ''}${status ? ' with this status' : ''}.`}
+                            {!products.length
+                                ? `No serial numbers${branchName ? ` in ${branchName}` : ''}${status ? ' with this status' : ''}.`
+                                : shownProducts.length ? 'Nothing matches this search.' : 'No serial numbers carry the MGR values picked.'}
                         </p>
                     )}
 
