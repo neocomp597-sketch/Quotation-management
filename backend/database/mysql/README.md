@@ -30,6 +30,7 @@ The models, validation, hooks, `populate` and the company/branch filters (`model
 - `_extra` holds what does not fit a column: fields that are not in the model, and values of another type than the model says.
 - A new field in a model becomes a new column at the next start. Removed fields keep their column.
 - There are no foreign keys: the app has always checked links itself.
+- Numbers inside JSON columns are exact to 15 digits; MySQL may round the 16th (seen in GPS positions).
 - Indexed text fields hold at most 500 characters.
 
 Unsupported MongoDB features (change streams, `$text`, updates written as pipelines, ...) stop with "MySQL driver: ... is not supported" instead of giving a wrong answer.
@@ -40,7 +41,7 @@ Unsupported MongoDB features (change streams, `$text`, updates written as pipeli
 
     SOURCE_MONGO_URI=... TARGET_MYSQL_URL=... node scripts/migrateMongoToMysql.js
 
-Go-live: stop the backend, back up MongoDB, run the script, continue only if it ends with "Every record was read back and is identical", set `DATABASE_URL`, start the backend.
+Go-live: stop the backend, back up MongoDB, run the script, continue only if it exits with 0 and lists no PROBLEMS, set `DATABASE_URL`, start the backend.
 Going back: remove `DATABASE_URL` and restart. **Anything saved in MySQL in the meantime is not in MongoDB.**
 
 The older one-off scripts (`seed*.js`, `scripts/*`) still connect with `MONGO_URI` and do not work on MySQL.

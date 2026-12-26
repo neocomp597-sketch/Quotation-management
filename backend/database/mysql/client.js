@@ -298,7 +298,8 @@ class MysqlClient extends EventEmitter {
         const name = options.name || indexName(key);
         await this.ensureTable(tableName);
         const known = this.indexes.get(tableName) && this.indexes.get(tableName).get(name);
-        if (known) { known.options = options; return name; }
+        // A unique index that failed on duplicates left only its search index: try again.
+        if (known && (!options.unique || known.sql.includes(sqlName(name)))) { known.options = options; return name; }
         for (const statement of indexSql(this.table(tableName), key, options, name)) {
             const sqlIndex = /INDEX `((?:[^`]|``)+)`/.exec(statement)[1];
             try {
