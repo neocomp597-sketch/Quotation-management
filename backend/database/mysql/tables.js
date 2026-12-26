@@ -118,9 +118,9 @@ const COLUMN_TYPES = {
 const describe = (name, schema) => {
     const table = { name, columns: new Map(), node: { t: 'obj', fields: {} } };
     if (schema) table.node = schemaNode(schema);
-    if (!table.node.fields._id) table.node.fields = { _id: { t: 'oid' }, ...table.node.fields };
+    table.node.fields = { _id: { t: 'oid' }, ...table.node.fields }; // first column, the schema's own type
     const indexed = new Set(['_id']);
-    if (schema) for (const [fields] of schema.indexes()) Object.keys(fields).forEach((f) => indexed.add(f));
+    if (schema) for (const [fields] of schema.indexes()) Object.keys(fields).filter((f) => fields[f] !== 'text').forEach((f) => indexed.add(f));
     const lower = new Map();
     for (const [field, node] of Object.entries(table.node.fields)) {
         const clash = lower.get(field.toLowerCase());

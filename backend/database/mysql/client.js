@@ -7,6 +7,17 @@ const { id, describe, columnSql, createTableSql, toRow, fromRow, indexName, sqlN
 const { MysqlCollection } = require('./collection');
 const { unsupported } = require('./values');
 
+const isOn = (url, name) => ['1', 'true'].includes(String(url.searchParams.get(name) || '').toLowerCase());
+/**
+ * How the password travels, from the address:
+ *   ?ssl=true                      encrypted, the server's certificate is checked (&sslCa=/path/ca.pem for an own CA)
+ *   ?allowPublicKeyRetrieval=true  not encrypted, for a private network only (app and MySQL on the same Docker network)
+ */
+const securityOf = (url) => {
+    if (isOn(url, 'ssl')) return { ssl: url.searchParams.get('sslCa') ? { ca: require('node:fs').readFileSync(url.searchParams.get('sslCa')) } : {} };
+    return isOn(url, 'allowPublicKeyRetrieval') ? { allowPublicKeyRetrieval: true } : {};
+};
+
 const wait = (ms) => new Promise((resolve) => { setTimeout(resolve, ms); });
 const isConflict = (error) => ['ER_LOCK_DEADLOCK', 'ER_LOCK_WAIT_TIMEOUT', 'ER_CHECKREAD'].includes(error && error.code);
 const conflictError = (cause) => {
@@ -138,7 +149,7 @@ class MysqlClient extends EventEmitter {
             database: this.databaseName,
             connectionLimit: options.maxPoolSize || 20,
             connectTimeout: options.serverSelectionTimeoutMS || 10000,
-            ...(['1', 'true', 'required'].includes(String(url.searchParams.get('ssl') || '').toLowerCase()) ? { ssl: {} } : {}),
+            ...securityOf(url),
             charset: 'utf8mb4',
             timezone: 'Z',
             jsonStrings: true,
