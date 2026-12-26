@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { MdAdd, MdSearch, MdEdit, MdDelete, MdInventory, MdCategory, MdQrCode, MdPayments, MdProductionQuantityLimits, MdCloudUpload, MdVisibility, MdFileUpload, MdCheckBox, MdCheckBoxOutlineBlank, MdDeleteSweep, MdSync, MdImage, MdFileDownload, MdArrowBack, MdPictureAsPdf, MdDescription } from 'react-icons/md';
 import { toast } from 'react-toastify';
@@ -17,6 +17,14 @@ import { useSubmitGuard } from '../hooks/useSubmitGuard';
 import usePermission from '../hooks/usePermission';
 
 const LIST_PAGE_SIZE = 20;
+
+const MGR_KEYS = ['mgr1', 'mgr2', 'mgr3', 'mgr4', 'mgr5'];
+
+/** The attributes of the given MGR values (blank ones skipped), in their order. */
+const fetchAttributesOfMgrs = async (mgrIds) => {
+    const answers = await Promise.all(mgrIds.filter(Boolean).map(id => attributeService.getByMgr(id)));
+    return answers.flatMap(res => res.data || []);
+};
 
 const emptyVendorRow = () => ({
     vendorId: '',
@@ -83,6 +91,8 @@ const Products = ({ initialTab = 'products', isCreatePage, isEditPage }) => {
     });
 
     const [availableAttributes, setAvailableAttributes] = useState([]);
+    // The user changed an MGR on the form: attributes of the MGR it replaced are dropped once the new ones load.
+    const formMgrChanged = useRef(false);
     const [allFilterAttributes, setAllFilterAttributes] = useState([]);
     const [attributeFilters, setAttributeFilters] = useState({});
 
@@ -152,13 +162,31 @@ const Products = ({ initialTab = 'products', isCreatePage, isEditPage }) => {
     }, [activeTab, page, debouncedSearch, mgrFilters.mgr1, mgrFilters.mgr2, mgrFilters.mgr3, mgrFilters.mgr4, mgrFilters.mgr5]);
 
     useEffect(() => {
-        if (mgrFilters.mgr3) {
-            fetchFilterAttributes(mgrFilters.mgr3);
-        } else {
-            setAllFilterAttributes([]);
-            setAttributeFilters({});
-        }
-    }, [mgrFilters.mgr3]);
+        let current = true;
+        fetchAttributesOfMgrs(MGR_KEYS.map(key => mgrFilters[key])).then(list => {
+            if (!current) return;
+            const active = list.filter(a => a.status === 'Active');
+            const ids = new Set(active.map(a => a._id));
+            setAllFilterAttributes(active);
+            // Ticked attributes of an MGR that is no longer chosen would hide every product.
+            setAttributeFilters(prev => Object.fromEntries(Object.entries(prev).filter(([id]) => ids.has(id))));
+        }).catch(err => console.error("Error fetching filter attributes:", err));
+        return () => { current = false; };
+    }, [mgrFilters.mgr1, mgrFilters.mgr2, mgrFilters.mgr3, mgrFilters.mgr4, mgrFilters.mgr5]);
+
+    useEffect(() => {
+        let current = true;
+        fetchAttributesOfMgrs(MGR_KEYS.map(key => formData[key]?._id || formData[key])).then(list => {
+            if (!current) return;
+            setAvailableAttributes(list);
+            if (formMgrChanged.current) {
+                formMgrChanged.current = false;
+                const ids = new Set(list.map(a => a._id));
+                setFormData(prev => ({ ...prev, attributes: (prev.attributes || []).filter(id => ids.has(id)) }));
+            }
+        }).catch(err => console.error("Error fetching attributes:", err));
+        return () => { current = false; };
+    }, [formData.mgr1, formData.mgr2, formData.mgr3, formData.mgr4, formData.mgr5]);
 
     const fetchCategories = async () => {
         try {
@@ -191,28 +219,6 @@ const Products = ({ initialTab = 'products', isCreatePage, isEditPage }) => {
             setVendors(res.data);
         } catch (err) {
             console.error("Error fetching vendors:", err);
-        }
-    };
-
-    const fetchAvailableAttributes = async (mgr3Id) => {
-        if (!mgr3Id) {
-            setAvailableAttributes([]);
-            return;
-        }
-        try {
-            const res = await attributeService.getByMGR3(mgr3Id);
-            setAvailableAttributes(res.data.filter(a => a.status === 'Active'));
-        } catch (err) {
-            console.error("Error fetching attributes:", err);
-        }
-    };
-
-    const fetchFilterAttributes = async (mgr3Id) => {
-        try {
-            const res = await attributeService.getByMGR3(mgr3Id);
-            setAllFilterAttributes(res.data.filter(a => a.status === 'Active'));
-        } catch (err) {
-            console.error("Error fetching filter attributes:", err);
         }
     };
 
@@ -317,6 +323,7 @@ const Products = ({ initialTab = 'products', isCreatePage, isEditPage }) => {
 
     useEffect(() => {
         if (isCreatePage) {
+            formMgrChanged.current = false;
             setEditingProduct(null);
             setFormData({
                 productName: '',
@@ -351,6 +358,7 @@ const Products = ({ initialTab = 'products', isCreatePage, isEditPage }) => {
         } else if (isEditPage && routeId) {
             setIsModalOpen(true);
             const populateForm = (item) => {
+                formMgrChanged.current = false;
                 setEditingProduct(item);
                 setFormData({
                     ...item,
@@ -377,9 +385,6 @@ const Products = ({ initialTab = 'products', isCreatePage, isEditPage }) => {
                         isPrimary: v.isPrimary || false
                     })) : [emptyVendorRow()]
                 });
-                if (item.mgr3?._id || item.mgr3) {
-                    fetchAvailableAttributes(item.mgr3?._id || item.mgr3);
-                }
             };
 
             // Show the list copy straight away, then always replace it with the record from
@@ -409,10 +414,7 @@ const Products = ({ initialTab = 'products', isCreatePage, isEditPage }) => {
         const { name, value } = e.target;
         setFormData(prev => ({ ...prev, [name]: value }));
 
-        if (name === 'mgr3') {
-            fetchAvailableAttributes(value);
-            setFormData(prev => ({ ...prev, attributes: [] }));
-        }
+        if (MGR_KEYS.includes(name)) formMgrChanged.current = true;
     };
 
     const addVendorRow = () => {
@@ -915,6 +917,14 @@ const Products = ({ initialTab = 'products', isCreatePage, isEditPage }) => {
         return [...options.values()].sort((a, b) => String(a.code || '').localeCompare(String(b.code || ''), 'en', { sensitivity: 'base', numeric: true }));
     };
 
+    // The form's attributes under the MGR each belongs to, MGR1 first.
+    const attributeGroups = availableAttributes.filter(a => a.status === 'Active' && a.mgr3Id).reduce((groups, attr) => {
+        const group = groups.find(g => g.mgr._id === attr.mgr3Id._id);
+        if (group) group.attributes.push(attr);
+        else groups.push({ mgr: attr.mgr3Id, attributes: [attr] });
+        return groups;
+    }, []);
+
     const handleAttributeFilterChange = (attrId) => {
         setAttributeFilters(prev => {
             const next = { ...prev };
@@ -930,9 +940,6 @@ const Products = ({ initialTab = 'products', isCreatePage, isEditPage }) => {
     const handleMgrFilterChange = (e) => {
         const { name, value } = e.target;
         setMgrFilters(prev => ({ ...prev, [name]: value }));
-        if (name === 'mgr3') {
-            setAttributeFilters({}); // Reset attribute filters when MGR3 changes
-        }
     };
 
     const clearFilters = () => {
@@ -1158,7 +1165,7 @@ const Products = ({ initialTab = 'products', isCreatePage, isEditPage }) => {
                             </div>
 
                             {/* Attribute Filters */}
-                            {mgrFilters.mgr3 && allFilterAttributes.length > 0 && (
+                            {allFilterAttributes.length > 0 && (
                                 <div className="pt-2">
                                     <label className="text-[10px] font-black text-slate-400 uppercase tracking-widest ml-1 mb-4 block">Filter by Attributes</label>
                                     <div className="space-y-4">
@@ -1760,10 +1767,10 @@ const Products = ({ initialTab = 'products', isCreatePage, isEditPage }) => {
 
 
                             {/* Attributes Selection */}
-                            {formData.mgr3 && availableAttributes.length > 0 && (
+                            {attributeGroups.length > 0 && (
                                 <div className="mt-8">
                                     <div className="flex items-center justify-between mb-4">
-                                        <h5 className="text-[10px] font-black text-slate-400 uppercase tracking-widest ml-1">Attributes for MGR3</h5>
+                                        <h5 className="text-[10px] font-black text-slate-400 uppercase tracking-widest ml-1">Attributes</h5>
                                         {(canCreate || canModify) && (
                                             <button
                                                 type="button"
@@ -1775,28 +1782,35 @@ const Products = ({ initialTab = 'products', isCreatePage, isEditPage }) => {
                                             </button>
                                         )}
                                     </div>
-                                    <div className="flex flex-wrap gap-2">
-                                        {availableAttributes.map(attr => (
-                                            <button
-                                                key={attr._id}
-                                                type="button"
-                                                onClick={() => {
-                                                    const current = formData.attributes || [];
-                                                    const exists = current.includes(attr._id);
-                                                    setFormData(prev => ({
-                                                        ...prev,
-                                                        attributes: exists
-                                                            ? current.filter(id => id !== attr._id)
-                                                            : [...current, attr._id]
-                                                    }));
-                                                }}
-                                                className={`px-4 py-2 rounded-xl text-[10px] font-black uppercase tracking-widest transition-all border ${(formData.attributes || []).includes(attr._id)
-                                                        ? 'bg-primary-600 text-white border-primary-600 shadow-lg shadow-primary-600/20'
-                                                        : 'bg-white text-slate-500 border-slate-200 hover:bg-slate-50'
-                                                    }`}
-                                            >
-                                                {attr.description} ({attr.code})
-                                            </button>
+                                    <div className="space-y-4">
+                                        {attributeGroups.map(group => (
+                                            <div key={group.mgr._id}>
+                                                <p className="text-[9px] font-black text-primary-600/60 uppercase tracking-widest ml-1 mb-2">{group.mgr.mgrType}: {group.mgr.description} ({group.mgr.code})</p>
+                                                <div className="flex flex-wrap gap-2">
+                                                    {group.attributes.map(attr => (
+                                                        <button
+                                                            key={attr._id}
+                                                            type="button"
+                                                            onClick={() => {
+                                                                const current = formData.attributes || [];
+                                                                const exists = current.includes(attr._id);
+                                                                setFormData(prev => ({
+                                                                    ...prev,
+                                                                    attributes: exists
+                                                                        ? current.filter(id => id !== attr._id)
+                                                                        : [...current, attr._id]
+                                                                }));
+                                                            }}
+                                                            className={`px-4 py-2 rounded-xl text-[10px] font-black uppercase tracking-widest transition-all border ${(formData.attributes || []).includes(attr._id)
+                                                                    ? 'bg-primary-600 text-white border-primary-600 shadow-lg shadow-primary-600/20'
+                                                                    : 'bg-white text-slate-500 border-slate-200 hover:bg-slate-50'
+                                                                }`}
+                                                        >
+                                                            {attr.description} ({attr.code})
+                                                        </button>
+                                                    ))}
+                                                </div>
+                                            </div>
                                         ))}
                                     </div>
 
@@ -2238,9 +2252,6 @@ const Products = ({ initialTab = 'products', isCreatePage, isEditPage }) => {
                         fetchCustomAttributes(editingProduct.productCode);
                     }
                     fetchAllAttributes(); // Refresh the list view attributes too
-                    if (formData.mgr3) {
-                        fetchAvailableAttributes(formData.mgr3._id || formData.mgr3);
-                    }
                 }}
             />
 

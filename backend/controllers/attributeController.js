@@ -5,7 +5,7 @@ exports.getAttributesByMGR3 = async (req, res) => {
         const { mgr3Id } = req.params;
         const attributes = await Attribute.find({ mgr3Id })
             .select('mgr3Id code description status createdAt updatedAt')
-            .populate('mgr3Id', 'code description status')
+            .populate('mgr3Id', 'mgrType code description status')
             .lean();
         res.json(attributes);
     } catch (err) {
@@ -20,7 +20,7 @@ exports.createAttribute = async (req, res) => {
         // Check for duplicates
         const existing = await Attribute.findOne({ mgr3Id, code, description }).select('_id').lean();
         if (existing) {
-            return res.status(400).json({ message: 'Attribute with this Code and Description already exists for this MGR3' });
+            return res.status(400).json({ message: 'Attribute with this Code and Description already exists for this MGR' });
         }
 
         const newAttribute = new Attribute({

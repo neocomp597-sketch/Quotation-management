@@ -306,7 +306,7 @@ const MGRMaster = ({ isCreatePage = false, isEditPage = false }) => {
                                     <tr className="bg-slate-50 rounded-xl">
                                         <th className="p-4 text-xs font-black text-slate-400 uppercase tracking-widest first:rounded-l-xl">Code</th>
                                         <th className="p-4 text-xs font-black text-slate-400 uppercase tracking-widest">Description</th>
-                                        {activeTab === 'MGR3' && <th className="p-4 text-xs font-black text-slate-400 uppercase tracking-widest">Attributes</th>}
+                                        <th className="p-4 text-xs font-black text-slate-400 uppercase tracking-widest">Attributes</th>
                                         <th className="p-4 text-xs font-black text-slate-400 uppercase tracking-widest text-center">Status</th>
                                         <th className="p-4 text-xs font-black text-slate-400 uppercase tracking-widest text-right last:rounded-r-xl">Actions</th>
                                     </tr>
@@ -316,16 +316,14 @@ const MGRMaster = ({ isCreatePage = false, isEditPage = false }) => {
                                         <tr key={mgr._id} className="border-b last:border-0 border-slate-50 hover:bg-slate-50/50 transition-colors">
                                             <td className="p-4 text-sm font-bold text-slate-800">{mgr.code}</td>
                                             <td className="p-4 text-sm font-medium text-slate-600">{mgr.description}</td>
-                                            {activeTab === 'MGR3' && (
-                                                <td className="p-4">
-                                                    <button
-                                                        onClick={() => navigate('/attributes')}
-                                                        className="text-[10px] font-black uppercase tracking-widest text-primary-600 hover:text-primary-700 hover:underline"
-                                                    >
-                                                        Manage
-                                                    </button>
-                                                </td>
-                                            )}
+                                            <td className="p-4">
+                                                <button
+                                                    onClick={() => navigate(`/attributes?type=${mgr.mgrType}&mgr=${mgr._id}`)}
+                                                    className="text-[10px] font-black uppercase tracking-widest text-primary-600 hover:text-primary-700 hover:underline"
+                                                >
+                                                    Manage
+                                                </button>
+                                            </td>
                                             <td className="p-4 text-center">
                                                 <button
                                                     onClick={() => toggleStatus(mgr)}
@@ -364,7 +362,7 @@ const MGRMaster = ({ isCreatePage = false, isEditPage = false }) => {
                                     ))}
                                     {mgrs.length === 0 && (
                                         <tr>
-                                            <td colSpan={activeTab === 'MGR3' ? 5 : 4} className="p-8 text-center text-slate-400 text-sm font-medium">
+                                            <td colSpan={5} className="p-8 text-center text-slate-400 text-sm font-medium">
                                                 No {activeTab} items found.
                                             </td>
                                         </tr>

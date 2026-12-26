@@ -791,7 +791,8 @@ export const importService = {
 };
 
 export const attributeService = {
-  getByMGR3: (mgr3Id) => api.get(`/attributes/mgr3/${mgr3Id}`),
+  // Any MGR level: the route and field names are from when only MGR3 had attributes.
+  getByMgr: (mgrId) => api.get(`/attributes/mgr3/${mgrId}`),
   create: (data) => api.post("/attributes", data),
   update: (id, data) => api.put(`/attributes/${id}`, data),
   delete: (id) => api.delete(`/attributes/${id}`),

@@ -5,20 +5,23 @@ const { getTenantId } = require('../../../middlewares/tenantContext');
 const { ImportJobError } = require('../errors');
 
 // Attribute Master import (was importController.importAttributeMaster): attribute definitions
-// (code + description) of an MGR3 group. The screen sends the MGR3 that is selected there
-// (params.mgr3Id); an "MGR3 Code" in a row puts that row under that MGR3 instead.
-// An attribute with the same code under the same MGR3 is updated, otherwise one is added.
-// Only code + description must be unique, so one code can have several entries under an MGR3;
+// (code + description) of an MGR value of any level, MGR1 to MGR5. The screen sends the MGR that
+// is selected there (params.mgr3Id, named so from when only MGR3 had attributes); a code in one of
+// the "MGR1 Code" ... "MGR5 Code" columns puts that row under that MGR instead.
+// An attribute with the same code under the same MGR is updated, otherwise one is added.
+// Only code + description must be unique, so one code can have several entries under an MGR;
 // a row for such a code updates the entry with its exact description, or asks which one.
 
+const LEVELS = [1, 2, 3, 4, 5].map((n) => ({ type: `MGR${n}`, field: `mgr${n}Code` }));
+
 const FIELDS = [
-    {
-        key: 'mgr3Code', label: 'MGR3 Code', aliases: ['MGR3 Code', 'mgr3Code'],
-        description: 'Code of an MGR3 group. Empty: the MGR3 chosen on the screen.'
-    },
+    ...LEVELS.map(({ type, field }) => ({
+        key: field, label: `${type} Code`, aliases: [`${type} Code`, field],
+        description: `Code of an ${type} value. Fill in one MGR column per row; all empty: the MGR chosen on the screen.`
+    })),
     {
         key: 'code', label: 'Attribute Code', required: true, aliases: ['Attribute Code', 'attributeCode', 'Code'],
-        description: 'An attribute with this code under the same MGR3 is updated.'
+        description: 'An attribute with this code under the same MGR is updated.'
     },
     { key: 'description', label: 'Description', required: true, aliases: ['Description', 'description'] },
     { key: 'status', label: 'Status', type: 'option', options: ['Active', 'Inactive'], default: 'Active', aliases: ['Status', 'status'] }
@@ -26,14 +29,19 @@ const FIELDS = [
 
 const upper = (value) => String(value ?? '').trim().replace(/\s+/g, ' ').toUpperCase();
 
+const mgrKey = (type, code) => `${type}\u0000${upper(code)}`;
+
+// Imports started before the other levels were added have no type: they are of an MGR3.
+const typeOf = (params) => params.mgrType || 'MGR3';
+
 const recordKey = (mgr3Id, code) => `${mgr3Id}\u0000${String(code ?? '').trim()}`;
 
 const companyOf = (user) => getTenantId() || user?.companyId || null;
 
-const invalidMgr3 = () => new ImportJobError(
-    'INVALID_MGR3',
-    'The MGR3 selected on the screen was not found.',
-    'Choose the MGR3 again, or leave it empty and fill in the MGR3 Code column.',
+const invalidMgr = () => new ImportJobError(
+    'INVALID_MGR',
+    'The MGR selected on the screen was not found.',
+    'Choose the MGR again, or fill in one of the MGR1 Code to MGR5 Code columns.',
     400
 );
 
@@ -47,50 +55,52 @@ module.exports = {
     model: Attribute,
     fields: FIELDS,
 
-    /** The MGR3 selected on the screen (optional): it must be an MGR3 of this company. */
+    /** The MGR selected on the screen (optional): it must be an MGR of this company. */
     async resolveParams(raw, { user }) {
         const id = String(raw?.mgr3Id ?? '').trim();
         if (!id) return {};
-        if (!mongoose.isValidObjectId(id)) throw invalidMgr3();
+        if (!mongoose.isValidObjectId(id)) throw invalidMgr();
         const companyId = companyOf(user);
-        if (!companyId) throw invalidMgr3();
-        const mgr = await MGR.findOne({ _id: id, companyId, mgrType: 'MGR3' }).select('_id code').lean();
-        if (!mgr) throw invalidMgr3();
-        return { mgr3Id: String(mgr._id), mgr3Code: mgr.code };
+        if (!companyId) throw invalidMgr();
+        const mgr = await MGR.findOne({ _id: id, companyId }).select('_id mgrType code').lean();
+        if (!mgr) throw invalidMgr();
+        return { mgr3Id: String(mgr._id), mgrType: mgr.mgrType, mgr3Code: mgr.code };
     },
 
     describeParams(params) {
-        return params?.mgr3Code ? `MGR3: ${params.mgr3Code}` : '';
+        return params?.mgr3Code ? `${typeOf(params)}: ${params.mgr3Code}` : '';
     },
 
-    /** The MGR3 codes of the file and the attributes of every MGR3 a row can go to. */
+    /** The MGR codes of the file and the attributes of every MGR a row can go to. */
     async loadContext({ params, user, rows }) {
         const companyId = companyOf(user);
         if (!companyId) throw new Error('Attribute import needs a company context');
 
-        const codes = [...new Set(rows.map((row) => row.mgr3Code).filter(Boolean))];
-        const mgr3ByCode = new Map();
-        if (codes.length) {
-            const mgrs = await MGR.find({ companyId, mgrType: 'MGR3', code: { $in: codes } })
+        const wanted = LEVELS
+            .map(({ type, field }) => ({ mgrType: type, code: { $in: [...new Set(rows.map((row) => row[field]).filter(Boolean))] } }))
+            .filter((level) => level.code.$in.length);
+        const mgrsByCode = new Map();
+        if (wanted.length) {
+            const mgrs = await MGR.find({ companyId, $or: wanted })
                 .collation({ locale: 'en', strength: 2 })
-                .select('_id code')
+                .select('_id mgrType code')
                 .sort({ _id: 1 })
                 .lean();
             mgrs.forEach((mgr) => {
-                const key = upper(mgr.code);
-                if (!mgr3ByCode.has(key)) mgr3ByCode.set(key, []);
-                mgr3ByCode.get(key).push(mgr);
+                const key = mgrKey(mgr.mgrType, mgr.code);
+                if (!mgrsByCode.has(key)) mgrsByCode.set(key, []);
+                mgrsByCode.get(key).push(mgr);
             });
         }
 
-        const mgr3Ids = [...new Set([
+        const mgrIds = [...new Set([
             ...(params.mgr3Id ? [params.mgr3Id] : []),
-            ...[...mgr3ByCode.values()].flat().map((mgr) => String(mgr._id))
+            ...[...mgrsByCode.values()].flat().map((mgr) => String(mgr._id))
         ])];
         const attributesByKey = new Map();
         const byId = new Map();
-        if (mgr3Ids.length) {
-            const attributes = await Attribute.find({ companyId, mgr3Id: { $in: mgr3Ids } })
+        if (mgrIds.length) {
+            const attributes = await Attribute.find({ companyId, mgr3Id: { $in: mgrIds } })
                 .select('_id mgr3Id code description status')
                 .sort({ _id: 1 })
                 .lean();
@@ -101,47 +111,58 @@ module.exports = {
                 byId.set(String(attribute._id), attribute);
             });
         }
-        return { mgr3ByCode, attributesByKey, byId };
+        return { mgrsByCode, attributesByKey, byId };
     },
 
     validate(data, { context, params }) {
-        if (data.mgr3Code !== undefined) {
-            const candidates = context.mgr3ByCode.get(upper(data.mgr3Code)) || [];
+        const filled = LEVELS.filter(({ field }) => data[field] !== undefined);
+        if (filled.length > 1) {
+            return [{
+                field: filled[1].field, code: 'MORE_THAN_ONE_MGR',
+                message: `This row has a code in ${filled.map(({ type }) => type).join(' and ')}, but an attribute belongs to one MGR.`,
+                hint: 'Keep one MGR code, and add another row for the other MGR.'
+            }];
+        }
+        if (filled.length) {
+            const [{ type, field }] = filled;
+            const candidates = context.mgrsByCode.get(mgrKey(type, data[field])) || [];
             // Codes that differ only in capitals: the one written exactly like the file wins.
-            const mgr = candidates.find((candidate) => candidate.code === data.mgr3Code)
+            const mgr = candidates.find((candidate) => candidate.code === data[field])
                 || (candidates.length === 1 ? candidates[0] : null);
             if (!candidates.length) {
                 return [{
-                    field: 'mgr3Code', code: 'NOT_FOUND',
-                    message: `MGR3 code "${data.mgr3Code}" was not found.`,
+                    field, code: 'NOT_FOUND',
+                    message: `${type} code "${data[field]}" was not found.`,
                     hint: params.mgr3Id
-                        ? `Check the code in the MGR Master (type MGR3), or empty the cell to use ${params.mgr3Code}.`
-                        : 'Check the code in the MGR Master (type MGR3).'
+                        ? `Check the code in the MGR Master (type ${type}), or empty the cell to use ${typeOf(params)} ${params.mgr3Code}.`
+                        : `Check the code in the MGR Master (type ${type}).`
                 }];
             }
             if (!mgr) {
                 return [{
-                    field: 'mgr3Code', code: 'AMBIGUOUS_CODE',
-                    message: `More than one MGR3 has the code "${data.mgr3Code}" in different capitals.`,
-                    hint: 'Write the code exactly as the MGR3 has it.'
+                    field, code: 'AMBIGUOUS_CODE',
+                    message: `More than one ${type} has the code "${data[field]}" in different capitals.`,
+                    hint: `Write the code exactly as the ${type} has it.`
                 }];
             }
             data.mgr3Id = String(mgr._id);
-            data.mgr3Code = mgr.code;
+            data[field] = mgr.code;
+            data.mgrLabel = `${type} ${mgr.code}`;
         } else if (params.mgr3Id) {
             data.mgr3Id = params.mgr3Id;
-            data.mgr3Code = params.mgr3Code;
+            data[LEVELS.find(({ type }) => type === typeOf(params)).field] = params.mgr3Code;
+            data.mgrLabel = `${typeOf(params)} ${params.mgr3Code}`;
         } else {
             return [{
-                field: 'mgr3Code', code: 'REQUIRED',
-                message: 'MGR3 is missing.',
-                hint: 'Choose an MGR3 on the screen, or fill in the MGR3 Code column.'
+                field: 'mgr1Code', code: 'REQUIRED',
+                message: 'MGR is missing.',
+                hint: 'Choose an MGR on the screen, or fill in one of the MGR1 Code to MGR5 Code columns.'
             }];
         }
         if (data.code === undefined) return [];
 
         // The attribute this row updates. Code + description is what must be unique, so an
-        // MGR3 can hold one code several times with other descriptions: then the row must name
+        // MGR can hold one code several times with other descriptions: then the row must name
         // one of them by its exact description (it can only change its status).
         const candidates = context.attributesByKey.get(recordKey(data.mgr3Id, data.code)) || [];
         let record = candidates.length === 1 ? candidates[0] : null;
@@ -150,7 +171,7 @@ module.exports = {
             if (!record) {
                 return [{
                     field: 'description', code: 'AMBIGUOUS_ATTRIBUTE',
-                    message: `Attribute ${data.code} of ${data.mgr3Code} has ${candidates.length} entries (${candidates.slice(0, 3).map((candidate) => candidate.description).join(', ')}), so this row cannot tell which one to change.`,
+                    message: `Attribute ${data.code} of ${data.mgrLabel} has ${candidates.length} entries (${candidates.slice(0, 3).map((candidate) => candidate.description).join(', ')}), so this row cannot tell which one to change.`,
                     hint: 'Use the description of one of them to update its status, or change the descriptions on the Attributes screen.'
                 }];
             }
@@ -163,12 +184,12 @@ module.exports = {
     identityKeys(data) {
         if (!data.mgr3Id || !data.code) return [];
         const key = data.attributeId ? `id:${data.attributeId}` : `new:${recordKey(data.mgr3Id, data.code)}`;
-        return [{ key, field: 'code', label: 'MGR3 and attribute code' }];
+        return [{ key, field: 'code', label: 'MGR and attribute code' }];
     },
 
     match(data, context) {
         const record = data.attributeId ? context.byId.get(data.attributeId) : null;
-        return record ? { record, by: 'MGR3 and attribute code', field: 'code' } : null;
+        return record ? { record, by: 'MGR and attribute code', field: 'code' } : null;
     },
 
     describe(record) {

@@ -1355,7 +1355,6 @@ const importAttributeMaster = async (req, res) => {
             try {
                 // Map columns
                 const attrData = {
-                    mgr3Code: row['MGR3 Code'] || row['mgr3Code'],
                     code: row['Attribute Code'] || row['attributeCode'] || row['Code'],
                     description: row['Description'] || row['description'],
                     status: row['Status'] || row['status'] || 'Active'
@@ -1368,16 +1367,17 @@ const importAttributeMaster = async (req, res) => {
 
                 let targetMgr3Id = mgr3Id;
 
-                // If MGR3 Code is provided, try to find the MGR3 record
-                if (attrData.mgr3Code) {
-                    const mgr3 = await MGR.findOne({ code: attrData.mgr3Code, mgrType: 'MGR3' });
-                    if (mgr3) {
-                        targetMgr3Id = mgr3._id;
-                    }
+                // An MGR code in the row (MGR1 to MGR5) names the MGR the attribute belongs to
+                const level = [1, 2, 3, 4, 5].find((n) => row[`MGR${n} Code`] || row[`mgr${n}Code`]);
+                if (level) {
+                    const mgrCode = row[`MGR${level} Code`] || row[`mgr${level}Code`];
+                    const mgr = await MGR.findOne({ code: mgrCode, mgrType: `MGR${level}` });
+                    if (!mgr) throw new Error(`MGR${level} code "${mgrCode}" was not found`);
+                    targetMgr3Id = mgr._id;
                 }
 
                 if (!targetMgr3Id) {
-                    throw new Error('Missing MGR3 reference. Either provide mgr3Id in request or MGR3 Code in file.');
+                    throw new Error('Missing MGR. Choose one on the screen or fill in one of the MGR1 Code to MGR5 Code columns.');
                 }
 
                 // Upsert logic: Update if (mgr3Id + code) match, otherwise create
@@ -1445,13 +1445,21 @@ const getAttributeMasterTemplate = async (req, res) => {
     try {
         const templateData = [
             {
-                'MGR3 Code': 'MGR-001',
+                'MGR1 Code': 'MGR-001',
+                'MGR2 Code': '',
+                'MGR3 Code': '',
+                'MGR4 Code': '',
+                'MGR5 Code': '',
                 'Attribute Code': 'COLOR',
                 'Description': 'Product Color',
                 'Status': 'Active'
             },
             {
-                'MGR3 Code': 'MGR-001',
+                'MGR1 Code': '',
+                'MGR2 Code': '',
+                'MGR3 Code': 'MGR-003',
+                'MGR4 Code': '',
+                'MGR5 Code': '',
                 'Attribute Code': 'SIZE',
                 'Description': 'Product Size',
                 'Status': 'Active'
@@ -1464,7 +1472,7 @@ const getAttributeMasterTemplate = async (req, res) => {
 
         // Set column widths
         worksheet['!cols'] = [
-            { wch: 15 }, { wch: 20 }, { wch: 30 }, { wch: 12 }
+            { wch: 15 }, { wch: 15 }, { wch: 15 }, { wch: 15 }, { wch: 15 }, { wch: 20 }, { wch: 30 }, { wch: 12 }
         ];
 
         const buffer = XLSX.write(workbook, { type: 'buffer', bookType: 'xlsx' });
