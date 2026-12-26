@@ -1041,7 +1041,8 @@ exports.getTicketById = async (req, res) => {
         let viewOnly = false;
 
         if (!ticket) {
-            // A ticket of another branch the user works in: say where it is (e.g. from a notification).
+            // A ticket of another branch the user works in: say where it is, and the ticket page switches
+            // to that branch and opens it (client, 2026-12-26).
             const elsewhere = await Ticket.findOne(ticketFilter)
                 .select('branchId')
                 .populate({ path: 'branchId', select: 'name', options: { bypassTenant: true } })
@@ -1054,11 +1055,14 @@ exports.getTicketById = async (req, res) => {
                 viewOnly = Boolean(ticket);
             }
             if (!ticket) {
-                return res.status(404).json({
-                    message: usable
-                        ? `This ticket belongs to ${elsewhere.branchId.name}. Switch to that branch at the top of the screen to open it.`
-                        : 'Ticket not found'
-                });
+                if (usable) {
+                    return res.status(404).json({
+                        code: 'TICKET_IN_OTHER_BRANCH',
+                        branch: { _id: elsewhere.branchId._id, name: elsewhere.branchId.name },
+                        message: `This ticket belongs to ${elsewhere.branchId.name}. Switch to that branch at the top of the screen to open it.`
+                    });
+                }
+                return res.status(404).json({ message: 'Ticket not found' });
             }
         }
 

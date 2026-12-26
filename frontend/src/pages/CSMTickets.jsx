@@ -1125,7 +1125,10 @@ const CSMTickets = () => {
             return;
         }
         try {
-            const { data: ticket } = await csmService.getTicketById(row._id);
+            const { data: ticket } = await csmService.getTicketById(row._id, {
+                // Printed in the ticket's own branch when the user works there; the working branch stays.
+                branchId: ticketBranchOptions.branches.some((b) => String(b._id) === String(row.branchId?._id)) ? row.branchId._id : undefined
+            });
             await printTicketCallSheet(win, ticket, async (assetId) => (await csmService.getAssetSummary({ assetId })).data);
         } catch (error) {
             win.close();
