@@ -12,6 +12,7 @@ const { mgrAccessCondition, mgr1FilterCondition } = require('../utils/mgrAccess'
 const { reportingTeamOf } = require('../utils/reportingTeam');
 const { tenantStorage } = require('../middlewares/tenantContext');
 const { invalidateCustomerCaches } = require('../utils/cacheInvalidation');
+const { sendTicketAssignedEmail } = require('../utils/ticketAssignedEmail');
 const Branch = require('../models/Branch');
 
 // A ticket is shown only in its own branch (see models/Ticket.js), but the customer, contact and
@@ -1245,6 +1246,7 @@ exports.updateTicket = async (req, res) => {
             ]);
         }
 
+        sendTicketAssignedEmail({ ticket, previousEngineerId: existingTicket.assignedEngineerId, assignedBy: req.user?.name });
         broadcastCrmUpdate('TICKET', 'UPDATE', ticket);
         res.json(ticket);
     } catch (error) {
@@ -1320,6 +1322,7 @@ exports.assignTicket = async (req, res) => {
         });
 
         await ticket.save();
+        sendTicketAssignedEmail({ ticket, previousEngineerId: oldPrimaryEngineerId, assignedBy: req.user?.name });
 
         const updatedTicket = await Ticket.findById(ticket._id)
             .populate({ path: 'customerId', options: CROSS_BRANCH })
@@ -1417,6 +1420,7 @@ exports.reassignTicket = async (req, res) => {
         });
 
         await ticket.save();
+        sendTicketAssignedEmail({ ticket, previousEngineerId: fromEngineerId, assignedBy: req.user?.name });
 
         // Send notification to new engineer if assigned user exists
         if (targetEng.userId) {
