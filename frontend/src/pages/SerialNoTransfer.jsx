@@ -2,7 +2,7 @@ import React, { createContext, useContext, useEffect, useRef, useState } from 'r
 import { useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { MdSearch, MdSwapHoriz, MdVisibility, MdArrowBack, MdPersonAdd, MdHistory, MdCheckCircle, MdFileDownload, MdAdd, MdClose, MdArrowForward, MdStore, MdExpandMore, MdFilterList, MdSync, MdConfirmationNumber } from 'react-icons/md';
 import { toast } from 'react-toastify';
-import { serialTransferService, customerService, csmService, mgrService, authService } from '../services/api';
+import { serialTransferService, customerService, csmService, mgrService } from '../services/api';
 import AssetActivityLog from '../components/AssetActivityLog';
 import MgrAccessNotice from '../components/MgrAccessNotice';
 import PaginationControls from '../components/PaginationControls';
@@ -14,6 +14,8 @@ import usePermission from '../hooks/usePermission';
 import { useAuth } from '../context/AuthContext';
 import { MobileCard, MobileCardActions, MobileCardHead, MobileCardList, MobileEmpty, MobileField, MobileFields } from '../components/SerialMobileCards';
 import BranchChips from '../components/BranchChips';
+import useStoredViewBranches from '../hooks/useViewBranches';
+import { pasteEmailList } from '../utils/emailSearch';
 import { FiltersButton } from '../components/FiltersFold';
 import useFiltersOpenAt from '../hooks/useFiltersOpen';
 
@@ -226,6 +228,8 @@ const useStoredState = (key, initial) => {
     return [value, update];
 };
 
+const EMAIL_SEARCH_HINT = 'Several email IDs can be searched at once: separate them with commas or spaces';
+
 const useDebounced = (value, delay = 300) => {
     const [debounced, setDebounced] = useState(value);
     useEffect(() => {
@@ -435,7 +439,7 @@ const SerialListTab = ({ onOpen, onTransfer }) => {
     // serial, filled from it; for users who may create tickets.
     const { canCreate: canRaiseTicket } = usePermission('csm_tickets');
     const navigate = useNavigate();
-    const raiseTicket = (row) => navigate(`/csm/tickets?raiseFor=${encodeURIComponent(row.serialNumber)}`);
+    const raiseTicket = (row) => navigate(`/csm/tickets?raiseFor=${encodeURIComponent(row.serialNumber)}&from=serial-transfer`);
     const [search, setSearch] = useStoredState('list.search', '');
     const [field, setField] = useStoredState('list.field', '');
     const [status, setStatus] = useStoredState('list.assetStatus', '');
@@ -547,7 +551,9 @@ const SerialListTab = ({ onOpen, onTransfer }) => {
                         type="text"
                         value={search}
                         onChange={(e) => { setSearch(e.target.value); setPage(1); }}
-                        placeholder={field === 'serial' ? 'Search serial number' : field === 'product' ? 'Search product code or name' : field === 'customer' ? 'Search customer name or code' : 'Search serial no, product or customer'}
+                        onPaste={pasteEmailList((value) => { setSearch(value); setPage(1); })}
+                        title={EMAIL_SEARCH_HINT}
+                        placeholder={field === 'serial' ? 'Search serial number' : field === 'product' ? 'Search product code or name' : field === 'customer' ? 'Search customer name, code or email IDs' : 'Search serial no, product, customer or email IDs'}
                         className={`${inputClass} pl-11`}
                     />
                 </div>
@@ -845,7 +851,9 @@ const HistoryTab = ({ onOpen }) => {
                         type="text"
                         value={search}
                         onChange={(e) => { setSearch(e.target.value); setPage(1); }}
-                        placeholder="Search serial no, product or customer"
+                        onPaste={pasteEmailList((value) => { setSearch(value); setPage(1); })}
+                        title={EMAIL_SEARCH_HINT}
+                        placeholder="Search serial no, product, customer or email IDs"
                         className={`${inputClass} pl-11`}
                     />
                 </div>
@@ -1129,7 +1137,9 @@ const ActivityTab = ({ onOpen, assetId }) => {
                                 type="text"
                                 value={search}
                                 onChange={(e) => { setSearch(e.target.value); setPage(1); }}
-                                placeholder="Search serial no, product or customer"
+                                onPaste={pasteEmailList((value) => { setSearch(value); setPage(1); })}
+                                title={EMAIL_SEARCH_HINT}
+                                placeholder="Search serial no, product, customer or email IDs"
                                 className={`${inputClass} pl-11`}
                             />
                         </div>
@@ -1673,6 +1683,11 @@ const TransferForm = ({ mode = 'transfer', data, currentSince, onCancel, onSaved
     const [query, setQuery] = useState('');
     const debouncedQuery = useDebounced(query.trim());
     const [matches, setMatches] = useState({ key: null, rows: [] });
+    // The picker as a dropdown (client, 2026-12-26): opened without typing it lists every employee
+    // and the first customers; typing searches as before.
+    const [listOpen, setListOpen] = useState(false);
+    const [everyone, setEveryone] = useState(null);
+    const pickerRef = useRef(null);
     const [customer, setCustomer] = useState(null);
     const [addingCustomer, setAddingCustomer] = useState(false);
     const [transferDate, setTransferDate] = useState(past ? '' : todayInput());
@@ -1681,10 +1696,18 @@ const TransferForm = ({ mode = 'transfer', data, currentSince, onCancel, onSaved
     const [saveError, setSaveError] = useState('');
     const [requestId] = useState(newRequestId);
 
+    useEffect(() => {
+        if (!listOpen) return undefined;
+        const closeOutside = (event) => { if (pickerRef.current && !pickerRef.current.contains(event.target)) setListOpen(false); };
+        document.addEventListener('mousedown', closeOutside);
+        return () => document.removeEventListener('mousedown', closeOutside);
+    }, [listOpen]);
+
     // Customer Master shows the working branch's customers only; employees come from every branch
     // (a Nashik employee given a laptop from Head Office), listed first, each as their customer.
+    const loadsEveryone = listOpen && !debouncedQuery && !everyone;
     useEffect(() => {
-        if (!debouncedQuery) return undefined;
+        if (!debouncedQuery && !loadsEveryone) return undefined;
         let cancelled = false;
         const rowsOf = (result) => {
             if (result.status !== 'fulfilled') return [];
@@ -1692,18 +1715,23 @@ const TransferForm = ({ mode = 'transfer', data, currentSince, onCancel, onSaved
             return Array.isArray(payload) ? payload : payload?.data || [];
         };
         Promise.allSettled([
-            serialTransferService.employeeCustomers({ search: debouncedQuery }),
-            customerService.getAll({ search: debouncedQuery, limit: 10, excludeDeletedEmployees: true }),
+            serialTransferService.employeeCustomers(debouncedQuery ? { search: debouncedQuery } : { all: true }),
+            customerService.getAll({ search: debouncedQuery || undefined, page: 1, limit: debouncedQuery ? 10 : 100, excludeDeletedEmployees: true }),
         ]).then(([employees, customers]) => {
             if (cancelled) return;
             const staff = rowsOf(employees);
             const listed = new Set(staff.map((row) => String(row._id)));
-            setMatches({ key: debouncedQuery, rows: [...staff, ...rowsOf(customers).filter((row) => !listed.has(String(row._id)))] });
+            const rows = [...staff, ...rowsOf(customers).filter((row) => !listed.has(String(row._id)))];
+            if (debouncedQuery) { setMatches({ key: debouncedQuery, rows }); return; }
+            const failed = [employees, customers].some((result) => result.status !== 'fulfilled');
+            if (failed) toast.error('The whole list could not be loaded. Type a name to search instead.');
+            setEveryone(rows);
         });
         return () => { cancelled = true; };
-    }, [debouncedQuery]);
+    }, [debouncedQuery, loadsEveryone]);
 
-    const searching = Boolean(debouncedQuery) && matches.key !== debouncedQuery;
+    const searching = debouncedQuery ? matches.key !== debouncedQuery : !everyone;
+    const listed = debouncedQuery ? matches.rows : everyone || [];
     const currentId = data.asset.customerId;
     // The invoice the API carries over to the new customer: the current record's, else the serial's.
     const invoice = data.history.find((entry) => entry.isActive) || data.asset;
@@ -1803,19 +1831,24 @@ const TransferForm = ({ mode = 'transfer', data, currentSince, onCancel, onSaved
                                 </div>
                             )}
                             {customerMode === 'existing' ? (
-                                <div className="relative">
+                                <div className="relative" ref={pickerRef} onKeyDown={(e) => { if (e.key === 'Escape') setListOpen(false); }}>
                                     <MdSearch className="absolute left-4 top-[1.4rem] -translate-y-1/2 text-slate-400" size={20} />
                                     <input
                                         autoFocus
                                         value={query}
-                                        onChange={(e) => setQuery(e.target.value)}
-                                        placeholder="Search customers by name, code, mobile or GSTIN, or employees of any branch"
-                                        className={`${inputClass} pl-11`}
+                                        onClick={() => setListOpen(true)}
+                                        onChange={(e) => { setQuery(e.target.value); setListOpen(true); }}
+                                        placeholder="Select from the list, or search by name, code, mobile, email or GSTIN"
+                                        aria-label="Select or search an employee or customer"
+                                        className={`${inputClass} pl-11 pr-12`}
                                     />
-                                    {debouncedQuery && (
+                                    <button type="button" onClick={() => setListOpen((open) => !open)} aria-expanded={listOpen} aria-label={listOpen ? 'Close the list' : 'Open the list'} className="absolute right-3 top-[1.4rem] -translate-y-1/2 p-1.5 rounded-lg text-slate-500 hover:bg-slate-100">
+                                        <MdExpandMore size={20} className={`transition-transform ${listOpen ? 'rotate-180' : ''}`} />
+                                    </button>
+                                    {listOpen && (
                                         <ul className="mt-2 max-h-64 overflow-auto rounded-2xl border border-slate-100 bg-white shadow-sm">
-                                            {searching && <li className="px-4 py-3 text-sm text-slate-400">Searching…</li>}
-                                            {!searching && matches.rows.map((c) => {
+                                            {searching && <li className="px-4 py-3 text-sm text-slate-400">{debouncedQuery ? 'Searching…' : 'Loading…'}</li>}
+                                            {!searching && listed.map((c) => {
                                                 // A transfer cannot go to the current customer; a past entry may name them.
                                                 const isCurrent = !past && currentId && String(c._id) === String(currentId);
                                                 return (
@@ -1837,7 +1870,7 @@ const TransferForm = ({ mode = 'transfer', data, currentSince, onCancel, onSaved
                                                     </li>
                                                 );
                                             })}
-                                            {!searching && !matches.rows.length && (
+                                            {!searching && !listed.length && (
                                                 <li className="px-4 py-3 text-sm text-slate-500">
                                                     No customer found.{' '}
                                                     {canAddCustomer && <button type="button" onClick={() => { setCustomerMode('new'); setAddingCustomer(true); }} className="font-black text-primary-600 hover:underline">Add a new customer</button>}
@@ -2498,39 +2531,8 @@ const BranchTransferDetails = ({ transfer, onClose }) => {
 };
 
 const SerialNoTransfer = () => {
-    const { user, activeBranchId } = useAuth();
-    // The branches shown, as in Invoice Bulk Upload: one or several of the user's branches; kept in
-    // this browser tab until the working branch is changed at the top of the screen.
-    const viewStorageKey = `snt:viewBranches:${user?._id || user?.id || ''}`;
-    const [viewBranchIds, setViewBranchIds] = useState(() => (activeBranchId ? [String(activeBranchId)] : []));
-    const handleBranchesLoaded = (branches) => {
-        const allowed = new Set(branches.map((branch) => String(branch?._id || branch)));
-        let stored = null;
-        try { stored = JSON.parse(sessionStorage.getItem(viewStorageKey) || 'null'); } catch { stored = null; }
-        if (!stored || stored.workingBranchId !== String(activeBranchId || '') || !Array.isArray(stored.ids)) return;
-        const kept = stored.ids.map(String).filter((id) => allowed.has(id));
-        if (kept.length) setViewBranchIds(kept);
-    };
-    const changeViewBranches = (ids) => {
-        setViewBranchIds(ids);
-        try {
-            sessionStorage.setItem(viewStorageKey, JSON.stringify({ workingBranchId: String(activeBranchId || ''), ids }));
-        } catch { /* storage unavailable: not remembered */ }
-    };
-    // The branches kept in this tab are restored once the user's branches are known (the branch
-    // buttons are inside the Filters fold, which may be closed).
-    useEffect(() => {
-        let cancelled = false;
-        authService.getMyBranches()
-            .then((res) => { if (!cancelled) handleBranchesLoaded(Array.isArray(res.data?.branches) ? res.data.branches : []); })
-            .catch((err) => console.warn('Could not load your branches:', err));
-        return () => { cancelled = true; };
-        // Once per screen, as the branch buttons load them.
-        // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, []);
-    const showsOtherBranches = viewBranchIds.length > 1 || (viewBranchIds.length === 1 && viewBranchIds[0] !== String(activeBranchId || ''));
-    const viewBranchParam = showsOtherBranches ? viewBranchIds.join(',') : undefined;
-    const branchPicker = { selected: viewBranchIds, onChange: changeViewBranches };
+    // The branches shown, as in Invoice Bulk Upload: one or several of the user's branches.
+    const { param: viewBranchParam, ...branchPicker } = useStoredViewBranches('snt:viewBranches');
     const [searchParams, setSearchParams] = useSearchParams();
     const tab = TABS.some((item) => item.key === searchParams.get('tab')) ? searchParams.get('tab') : 'serials';
     const navigate = useNavigate();

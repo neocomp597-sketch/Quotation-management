@@ -1323,6 +1323,8 @@ export const typeTestService = {
   getById: (id) => api.get(`/type-tests/${id}`),
   getSummary: () => api.get("/type-tests/summary/data"),
   getPending: () => api.get("/type-tests/pending/products"),
+  // Category (MGR2), sub category (MGR3) and product dropdowns of the test form.
+  getFormOptions: () => api.get("/type-tests/form/options"),
   create: (data) => api.post("/type-tests", data),
   update: (id, data) => api.put(`/type-tests/${id}`, data),
   delete: (id) => api.delete(`/type-tests/${id}`),

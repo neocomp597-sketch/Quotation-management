@@ -125,7 +125,7 @@ const TypeTestHistory = ({ productId }) => {
                                             <Item label="Model">{r.modelName}</Item>
                                             <Item label="Standard">{r.testStandard}</Item>
                                             <Item label="Laboratory">{r.testingAgency}</Item>
-                                            <Item label="Owner">{r.ownerId?.name}</Item>
+                                            <Item label="Test conducted by">{r.ownerId?.name}</Item>
                                             <Item label="Certificate">{c.certificateNo}</Item>
                                             <Item label="Valid until">{c.validUntil && formatDate(c.validUntil)}</Item>
                                         </dl>
