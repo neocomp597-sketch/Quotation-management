@@ -1077,7 +1077,10 @@ export const csmService = {
   // Customers of the active branch for the Raise Ticket form: { search, limit } (at most 50 a call).
   getTicketCustomerOptions: (params = {}) => api.get("/csm/tickets/customer-options", { params, cache: false }),
   getTickets: (params = {}) => api.get("/csm/tickets", { params }),
-  getTicketById: (id) => api.get(`/csm/tickets/${id}`),
+  // `branchId` reads the ticket in that branch (checked by the server) without changing the working branch.
+  getTicketById: (id, { branchId } = {}) => api.get(`/csm/tickets/${id}`, branchId
+    ? { headers: { "x-active-branch": String(branchId) }, cache: false }
+    : {}),
   createTicket: (data) => api.post("/csm/tickets", data),
   // The customer typed on a manual ticket: { customerName, mobile, email, branchId }; an existing one
   // of that name is returned instead of a second one.
@@ -1323,6 +1326,8 @@ export const typeTestService = {
   getById: (id) => api.get(`/type-tests/${id}`),
   getSummary: () => api.get("/type-tests/summary/data"),
   getPending: () => api.get("/type-tests/pending/products"),
+  // Category (MGR2), sub category (MGR3) and product dropdowns of the test form.
+  getFormOptions: () => api.get("/type-tests/form/options"),
   create: (data) => api.post("/type-tests", data),
   update: (id, data) => api.put(`/type-tests/${id}`, data),
   delete: (id) => api.delete(`/type-tests/${id}`),

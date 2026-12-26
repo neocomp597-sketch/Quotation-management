@@ -5,6 +5,7 @@ const { protect } = require('../middlewares/authMiddleware');
 
 router.get('/summary/data', protect, typeTestController.getTypeTestSummary);
 router.get('/pending/products', protect, typeTestController.getPendingProducts);
+router.get('/form/options', protect, typeTestController.getFormOptions);
 router.post('/', protect, typeTestController.createTypeTest);
 router.get('/', protect, typeTestController.getTypeTests);
 router.get('/:id', protect, typeTestController.getTypeTestById);

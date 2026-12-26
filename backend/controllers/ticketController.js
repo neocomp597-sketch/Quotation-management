@@ -235,11 +235,13 @@ exports.createTicket = async (req, res) => {
         const discomError = await applyDiscomFields(ticketBody, companyId);
         if (discomError) return res.status(400).json({ message: discomError });
 
-        // Validate pincode is present and not empty
-        if (!ticketBody.pincode || !String(ticketBody.pincode).trim()) {
+        // The pincode is mandatory, except on a ticket raised from Serial No Transfer (client, 2026-12-26).
+        const cleanPincode = String(ticketBody.pincode || '').trim();
+        const pincodeOptional = ticketBody.pincodeOptional === true;
+        delete ticketBody.pincodeOptional;
+        if (!cleanPincode && !pincodeOptional) {
             return res.status(400).json({ message: 'Pincode is a mandatory field' });
         }
-        const cleanPincode = String(ticketBody.pincode).trim();
 
         // Branch: the one picked on the form (checked against the user's branch access), else
         // the active branch. Every new ticket belongs to one branch.
@@ -1041,7 +1043,8 @@ exports.getTicketById = async (req, res) => {
         let viewOnly = false;
 
         if (!ticket) {
-            // A ticket of another branch the user works in: say where it is (e.g. from a notification).
+            // A ticket of another branch the user works in: say where it is, and the ticket page switches
+            // to that branch and opens it (client, 2026-12-26).
             const elsewhere = await Ticket.findOne(ticketFilter)
                 .select('branchId')
                 .populate({ path: 'branchId', select: 'name', options: { bypassTenant: true } })
@@ -1054,11 +1057,14 @@ exports.getTicketById = async (req, res) => {
                 viewOnly = Boolean(ticket);
             }
             if (!ticket) {
-                return res.status(404).json({
-                    message: usable
-                        ? `This ticket belongs to ${elsewhere.branchId.name}. Switch to that branch at the top of the screen to open it.`
-                        : 'Ticket not found'
-                });
+                if (usable) {
+                    return res.status(404).json({
+                        code: 'TICKET_IN_OTHER_BRANCH',
+                        branch: { _id: elsewhere.branchId._id, name: elsewhere.branchId.name },
+                        message: `This ticket belongs to ${elsewhere.branchId.name}. Switch to that branch at the top of the screen to open it.`
+                    });
+                }
+                return res.status(404).json({ message: 'Ticket not found' });
             }
         }
 

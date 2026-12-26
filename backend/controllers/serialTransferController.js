@@ -502,20 +502,26 @@ exports.listSerials = async (req, res) => {
 };
 
 /**
- * GET /api/asset-dashboard/mgr?status=&branchIds=: MGR Asset Dashboard (Quotations, client
+ * GET /api/asset-dashboard/mgr?status=&branchIds=&emails=: MGR Asset Dashboard (Quotations, client
  * 2026-11-30). The serials the Serial No List shows (same branch rule, MGR access and status
  * filter) counted per product, each product with its MGR 1-5 from Product Master, so the screen
  * groups the same counts under any level without asking again. A serial whose product is not
  * linked is matched by product code, as the list does; one with no product at all is its own row
  * with no MGR. `mgrs` lists the values the products carry and every other active value of Product
  * MGR Master (client 2026-12-24: the MGR dropdowns offer all of them), apart from those the user's
- * MGR access hides.
+ * MGR access hides. `emails` (one or several email IDs) counts only what those people hold.
  */
 exports.mgrAssetSummary = async (req, res) => {
     try {
         const query = {};
         const status = assetStatusCondition(req.query.status);
         if (status) query.status = status;
+        const emails = cleanText(req.query.emails);
+        if (emails.includes('@')) {
+            const pattern = searchPattern(emails);
+            const { customerIds } = await matchingMasterIds(req.user.companyId, pattern);
+            query.$and = [{ $or: [{ customerId: { $in: customerIds } }, { customerNameStr: pattern }, { customerCode: pattern }] }];
+        }
         const [{ products: allowedProducts, mgrAccess }, scope] = await Promise.all([productScope(req, {}), listScope(req)]);
         if (allowedProducts) query.productId = allowedProducts;
 
@@ -888,25 +894,27 @@ const transferCustomerOf = async (customerId) => {
  * GET /employee-customers?search=: employees of every branch whose name, Employee ID, external
  * code or email has the text, each as their customer in Customer Master with `employee` (name,
  * codes, status, home branch), for Serial No Transfer's customer picker. Vacant positions and
- * employees without a customer (the employee sync gives every person one) are left out.
+ * employees without a customer (the employee sync gives every person one) are left out. ?all=true
+ * lists them all without a search, for the picker opened as a dropdown.
  */
 exports.searchEmployeeCustomers = async (req, res) => {
     try {
         const search = cleanText(req.query.search);
-        if (search.length < 2) return res.json({ data: [] });
+        const all = !search && req.query.all === 'true';
+        if (!all && search.length < 2) return res.json({ data: [] });
         const pattern = new RegExp(escapeRegex(search), 'i');
         const EmployeeProfile = require('../models/EmployeeProfile');
         const employees = await EmployeeProfile.find({
             companyId: req.user.companyId,
             isVacant: { $ne: true },
             status: { $ne: 'Vacant' },
-            $or: [{ name: pattern }, { employeeId: pattern }, { externalEmployeeCode: pattern }, { email: pattern }]
+            ...(all ? {} : { $or: [{ name: pattern }, { employeeId: pattern }, { externalEmployeeCode: pattern }, { email: pattern }] })
         })
             .select('name employeeId externalEmployeeCode email status branchId')
             .setOptions(ANY_BRANCH)
             .populate(branchPopulate)
             .sort({ name: 1 })
-            .limit(25)
+            .limit(all ? 2000 : 25)
             .lean();
         if (!employees.length) return res.json({ data: [] });
         const customers = await Customer.find({ companyId: req.user.companyId, employeeProfileId: { $in: employees.map((employee) => employee._id) } })
@@ -918,7 +926,7 @@ exports.searchEmployeeCustomers = async (req, res) => {
             .filter((employee) => customerOf.has(String(employee._id)))
             // Working employees first
             .sort((a, b) => Number((a.status || 'Active') !== 'Active') - Number((b.status || 'Active') !== 'Active'))
-            .slice(0, 10)
+            .slice(0, all ? undefined : 10)
             .map((employee) => ({
                 ...customerOf.get(String(employee._id)),
                 employee: {

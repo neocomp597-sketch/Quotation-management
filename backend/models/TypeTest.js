@@ -46,7 +46,14 @@ const TypeTestSchema = new mongoose.Schema({
     currentCertificate: { type: CertificateSchema, default: null },
     certificateHistory: { type: [CertificateSchema], default: [] },
 
+    // Test Start Acknowledgement Receipt from the laboratory
+    ackDocumentUrl: { type: String, trim: true, default: '' },
+
+    // "Test conducted by" on the screens (client, 2026-12-26; "Renewal owner" before). They get the
+    // renewal notifications, and an email at conductedByEmail when the record is created.
     ownerId: { type: mongoose.Schema.Types.ObjectId, ref: 'User', required: true },
+    conductedByEmail: { type: String, trim: true, lowercase: true, default: '' },
+    // Not asked for on the form any more; kept for the records that have one.
     backupOwnerId: { type: mongoose.Schema.Types.ObjectId, ref: 'User', default: null },
 
     reminderLeadDays: { type: [Number], default: () => [...DEFAULT_LEAD_DAYS] },

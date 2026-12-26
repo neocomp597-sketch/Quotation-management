@@ -73,7 +73,7 @@ const TicketDetail = () => {
         if (location.key && location.key !== 'default') navigate(-1);
         else navigate('/csm/tickets');
     };
-    const { can, activeBranchId } = useAuth();
+    const { can, activeBranchId, setActiveBranch } = useAuth();
     const { canModify: canModifyTickets } = usePermission('csm_tickets');
     const [loading, setLoading] = useState(true);
     const [ticket, setTicket] = useState(null);
@@ -354,9 +354,24 @@ const TicketDetail = () => {
         );
     };
 
+    // A ticket of another branch the user may work in: switch to that branch and open it, without
+    // asking (client, 2026-12-26). The server names the branch only when the user has access to it.
+    const loadTicket = async () => {
+        try {
+            return await csmService.getTicketById(id);
+        } catch (error) {
+            const { code, branch } = error.response?.data || {};
+            if (code !== 'TICKET_IN_OTHER_BRANCH' || !branch?._id) throw error;
+            await setActiveBranch(branch);
+            toast.info(`Switched active branch to ${branch.name}`, { toastId: `ticket-branch-${branch._id}` });
+            loadAssignees();
+            return csmService.getTicketById(id);
+        }
+    };
+
     const fetchTicketDetails = async () => {
         try {
-            const res = await csmService.getTicketById(id);
+            const res = await loadTicket();
             const ticketData = res.data;
             setTicket(ticketData);
             setSelectedStatus(ticketData.status);
