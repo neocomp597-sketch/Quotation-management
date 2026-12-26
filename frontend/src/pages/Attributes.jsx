@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { MdAdd, MdEdit, MdDelete, MdArrowBack, MdFileUpload } from 'react-icons/md';
 
 import { toast } from 'react-toastify';
@@ -7,21 +7,37 @@ import Modal from '../components/Modal';
 import ImportWizard from '../components/import/ImportWizard';
 import usePermission from '../hooks/usePermission';
 
-import { useNavigate, useParams } from 'react-router-dom';
+import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
+
+const MGR_TYPES = ['MGR1', 'MGR2', 'MGR3', 'MGR4', 'MGR5'];
 
 const Attributes = ({ isCreatePage, isEditPage }) => {
     const navigate = useNavigate();
     const { id: routeId } = useParams();
     const { canCreate, canModify, canDelete } = usePermission('master_attributes');
-    const [mgr3s, setMgr3s] = useState([]);
-    const [selectedMgr3, setSelectedMgr3] = useState('');
+    // The chosen MGR is kept in the address (?type=MGR2&mgr=<id>), so it stays chosen on the add and
+    // edit pages and MGR Master can link to one.
+    const [searchParams, setSearchParams] = useSearchParams();
+    const [mgrs, setMgrs] = useState([]);
     const [attributes, setAttributes] = useState([]);
     const [loading, setLoading] = useState(false);
-    const [mgr3Loading, setMgr3Loading] = useState(true);
+    const [mgrsLoading, setMgrsLoading] = useState(true);
     const [isModalOpen, setIsModalOpen] = useState(false);
     const [isImportModalOpen, setIsImportModalOpen] = useState(false);
     const [editingAttribute, setEditingAttribute] = useState(null);
 
+
+    const mgrParam = searchParams.get('mgr') || '';
+    const linkedMgr = mgrs.find(mgr => mgr._id === mgrParam);
+    const selectedType = linkedMgr?.mgrType
+        || (MGR_TYPES.includes(searchParams.get('type')) ? searchParams.get('type') : 'MGR1');
+    const typeMgrs = mgrs.filter(mgr => mgr.mgrType === selectedType);
+    const selectedMgr = linkedMgr || typeMgrs[0] || null;
+    const selectedMgrId = selectedMgr?._id || '';
+    const mgrQuery = `?type=${selectedType}${selectedMgrId ? `&mgr=${selectedMgrId}` : ''}`;
+    const listPath = `/attributes${mgrQuery}`;
+    const latestMgrId = useRef('');
+    latestMgrId.current = selectedMgrId;
 
     const [formData, setFormData] = useState({
         code: '',
@@ -30,40 +46,37 @@ const Attributes = ({ isCreatePage, isEditPage }) => {
     });
 
     useEffect(() => {
-        fetchMGR3s();
+        fetchMGRs();
     }, []);
 
     useEffect(() => {
-        if (selectedMgr3) {
-            fetchAttributes();
-        } else {
-            setAttributes([]);
-        }
-    }, [selectedMgr3]);
+        setAttributes([]);
+        if (selectedMgrId) fetchAttributes();
+        else setLoading(false);
+    }, [selectedMgrId]);
 
-    const fetchMGR3s = async () => {
+    const fetchMGRs = async () => {
         try {
-            const res = await mgrService.getAll('MGR3');
-            setMgr3s(res.data);
-            if (res.data.length > 0) {
-                setSelectedMgr3(res.data[0]._id);
-            }
+            const res = await mgrService.getAll();
+            setMgrs(res.data);
         } catch (err) {
-            toast.error('Failed to load MGR3 categories');
+            toast.error('Failed to load MGR values');
         } finally {
-            setMgr3Loading(false);
+            setMgrsLoading(false);
         }
     };
 
     const fetchAttributes = async () => {
+        const mgrId = selectedMgrId;
         setLoading(true);
         try {
-            const res = await attributeService.getByMGR3(selectedMgr3);
-            setAttributes(res.data);
+            const res = await attributeService.getByMgr(mgrId);
+            // Another MGR was chosen while this one was loading: its own answer is the one to show.
+            if (latestMgrId.current === mgrId) setAttributes(res.data);
         } catch (err) {
-            toast.error('Failed to load attributes');
+            if (latestMgrId.current === mgrId) toast.error('Failed to load attributes');
         } finally {
-            setLoading(false);
+            if (latestMgrId.current === mgrId) setLoading(false);
         }
     };
 
@@ -82,35 +95,22 @@ const Attributes = ({ isCreatePage, isEditPage }) => {
                     description: found.description,
                     status: found.status
                 });
-            } else if (selectedMgr3) {
-                attributeService.getByMGR3(selectedMgr3).then(res => {
-                    const list = res.data || [];
-                    const item = list.find(a => a._id === routeId);
-                    if (item) {
-                        setEditingAttribute(item);
-                        setFormData({
-                            code: item.code,
-                            description: item.description,
-                            status: item.status
-                        });
-                    }
-                }).catch(err => console.error("Failed to load attribute", err));
             }
         }
-    }, [isCreatePage, isEditPage, routeId, attributes, selectedMgr3]);
+    }, [isCreatePage, isEditPage, routeId, attributes]);
 
     const handleOpenModal = (attr = null) => {
         if (attr) {
-            navigate(`/attributes/edit/${attr._id}`);
+            navigate(`/attributes/edit/${attr._id}${mgrQuery}`);
         } else {
-            navigate('/attributes/new');
+            navigate(`/attributes/new${mgrQuery}`);
         }
     };
 
     const handleSubmit = async (e) => {
         e.preventDefault();
-        if (!selectedMgr3) {
-            toast.error('Please select an MGR3 first');
+        if (!selectedMgrId) {
+            toast.error('Please select an MGR first');
             return;
         }
 
@@ -124,12 +124,12 @@ const Attributes = ({ isCreatePage, isEditPage }) => {
                 await attributeService.update(editingAttribute._id, formData);
                 toast.success('Attribute updated successfully');
             } else {
-                await attributeService.create({ ...formData, mgr3Id: selectedMgr3 });
+                await attributeService.create({ ...formData, mgr3Id: selectedMgrId });
                 toast.success('Attribute created successfully');
             }
             fetchAttributes();
             setIsModalOpen(false);
-            navigate('/attributes');
+            navigate(listPath);
         } catch (err) {
             toast.error(err.response?.data?.message || 'Error saving attribute');
         }
@@ -168,7 +168,7 @@ const Attributes = ({ isCreatePage, isEditPage }) => {
                     </button>
                     <div>
                         <h1 className="text-3xl font-black text-slate-900 tracking-tight">Attributes Master</h1>
-                        <p className="text-slate-500 font-medium">Manage attributes for MGR3 categories.</p>
+                        <p className="text-slate-500 font-medium">Manage attributes for MGR1 to MGR5 categories.</p>
                     </div>
                 </div>
                 {canCreate && (
@@ -182,7 +182,7 @@ const Attributes = ({ isCreatePage, isEditPage }) => {
                         </button>
                         <button
                             onClick={() => handleOpenModal()}
-                            disabled={!selectedMgr3}
+                            disabled={!selectedMgrId}
                             className="flex items-center justify-center gap-2 bg-primary-600 hover:bg-primary-700 disabled:bg-slate-300 text-white px-6 py-3 rounded-2xl font-bold transition-all shadow-xl shadow-primary-600/20 uppercase text-xs tracking-widest active:scale-95"
                         >
                             <MdAdd size={20} />
@@ -195,21 +195,34 @@ const Attributes = ({ isCreatePage, isEditPage }) => {
 
             <div className="bg-white rounded-[2rem] shadow-sm border border-slate-100 overflow-hidden">
                 <div className="p-6 bg-slate-50 border-b border-slate-100 flex flex-col md:flex-row gap-4 items-center">
-                    <div className="max-w-xs w-full space-y-2">
-                        <label className="text-[10px] font-black text-slate-400 uppercase tracking-widest ml-1">Select MGR 3 Category</label>
+                    <div className="w-full md:w-32 space-y-2">
+                        <label htmlFor="attribute-mgr-type" className="text-[10px] font-black text-slate-400 uppercase tracking-widest ml-1">MGR Type</label>
                         <select
-                            value={selectedMgr3}
-                            onChange={(e) => setSelectedMgr3(e.target.value)}
+                            id="attribute-mgr-type"
+                            value={selectedType}
+                            onChange={(e) => setSearchParams({ type: e.target.value }, { replace: true })}
                             className="w-full px-4 py-3 bg-white border border-slate-200 rounded-xl focus:ring-4 focus:ring-primary-500/10 focus:border-primary-500 outline-none text-sm font-bold transition-all appearance-none cursor-pointer"
                         >
-                            <option value="">Select MGR3</option>
-                            {mgr3s.map(mgr => (
+                            {MGR_TYPES.map(type => <option key={type} value={type}>{type}</option>)}
+                        </select>
+                    </div>
+                    <div className="max-w-xs w-full space-y-2">
+                        <label htmlFor="attribute-mgr" className="text-[10px] font-black text-slate-400 uppercase tracking-widest ml-1">Select {selectedType} Category</label>
+                        <select
+                            id="attribute-mgr"
+                            value={selectedMgrId}
+                            onChange={(e) => setSearchParams({ type: selectedType, mgr: e.target.value }, { replace: true })}
+                            disabled={typeMgrs.length === 0}
+                            className="w-full px-4 py-3 bg-white border border-slate-200 rounded-xl focus:ring-4 focus:ring-primary-500/10 focus:border-primary-500 outline-none text-sm font-bold transition-all appearance-none cursor-pointer"
+                        >
+                            {typeMgrs.length === 0 && <option value="">{mgrsLoading ? 'Loading...' : `No ${selectedType} created yet`}</option>}
+                            {typeMgrs.map(mgr => (
                                 <option key={mgr._id} value={mgr._id}>{mgr.description} ({mgr.code})</option>
                             ))}
                         </select>
                     </div>
-                    
-                    {selectedMgr3 && (
+
+                    {selectedMgrId && (
                         <div className="flex-1 w-full space-y-2">
                             <label className="text-[10px] font-black text-slate-400 uppercase tracking-widest ml-1">Search Attributes</label>
                             <div className="relative group">
@@ -285,7 +298,9 @@ const Attributes = ({ isCreatePage, isEditPage }) => {
                                     {filteredAttributes.length === 0 && (
                                         <tr>
                                             <td colSpan={4} className="p-8 text-center text-slate-400 text-sm font-medium">
-                                                {selectedMgr3 ? "No attributes found matching your search." : "Please select an MGR3 category."}
+                                                {selectedMgrId
+                                                    ? (searchTerm ? 'No attributes found matching your search.' : `No attributes for this ${selectedType} yet.`)
+                                                    : (mgrsLoading ? 'Loading...' : `No ${selectedType} created yet. Add it in MGR Master first.`)}
                                             </td>
                                         </tr>
                                     )}
@@ -303,7 +318,7 @@ const Attributes = ({ isCreatePage, isEditPage }) => {
                             <div className="flex items-center gap-4">
                                 <button
                                     type="button"
-                                    onClick={() => { setIsModalOpen(false); navigate('/attributes'); }}
+                                    onClick={() => { setIsModalOpen(false); navigate(listPath); }}
                                     className="p-3 bg-slate-50 hover:bg-slate-100 text-slate-600 rounded-2xl transition-all border border-slate-200"
                                 >
                                     <MdArrowBack size={20} />
@@ -314,13 +329,14 @@ const Attributes = ({ isCreatePage, isEditPage }) => {
                                     </h1>
                                     <p className="text-xs text-slate-500 font-medium mt-0.5">
                                         {editingAttribute ? `Update details for ${editingAttribute.code}` : 'Add a new attribute definition'}
+                                        {selectedMgr && ` · ${selectedType}: ${selectedMgr.description} (${selectedMgr.code})`}
                                     </p>
                                 </div>
                             </div>
                             <div className="flex items-center gap-3">
                                 <button
                                     type="button"
-                                    onClick={() => { setIsModalOpen(false); navigate('/attributes'); }}
+                                    onClick={() => { setIsModalOpen(false); navigate(listPath); }}
                                     className="px-6 py-3 rounded-2xl border border-slate-200 text-slate-600 font-black uppercase text-xs tracking-widest hover:bg-slate-50 transition-all"
                                 >
                                     Cancel
@@ -388,10 +404,10 @@ const Attributes = ({ isCreatePage, isEditPage }) => {
                 onClose={() => setIsImportModalOpen(false)}
                 title="Import Attributes Master"
                 module="attribute-master"
-                params={{ mgr3Id: selectedMgr3 || undefined }}
+                params={{ mgr3Id: selectedMgrId || undefined }}
                 onDownloadTemplate={importService.getAttributeMasterTemplate}
                 onImported={() => {
-                    if (selectedMgr3) fetchAttributes();
+                    if (selectedMgrId) fetchAttributes();
                 }}
             />
 
