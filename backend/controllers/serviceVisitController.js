@@ -1,5 +1,6 @@
 const ServiceVisit = require('../models/ServiceVisit');
 const { formatDateTime } = require('../utils/dateFormat');
+const { sendTicketAssignedEmail } = require('../utils/ticketAssignedEmail');
 const Ticket = require('../models/Ticket');
 const Counter = require('../models/Counter');
 const AMC = require('../models/AMC');
@@ -93,6 +94,7 @@ exports.createVisit = async (req, res) => {
             performedBy: req.user?.id
         });
 
+        const previousEngineerId = ticket.assignedEngineerId;
         // Scheduling from the ticket screen hands a ticket nobody is assigned to over
         // to the visit's engineer. Done here, as part of scheduling, so it needs only
         // the permission to schedule visits.
@@ -121,6 +123,7 @@ exports.createVisit = async (req, res) => {
             });
         }
         await ticket.save({ validateBeforeSave: false });
+        sendTicketAssignedEmail({ ticket, previousEngineerId, assignedBy: req.user?.name });
 
         res.status(201).json(visit);
     } catch (error) {
