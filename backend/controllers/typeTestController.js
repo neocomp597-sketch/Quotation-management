@@ -3,8 +3,12 @@ const TypeTest = require('../models/TypeTest');
 const { formatDate } = require('../utils/dateFormat');
 const { normalizeLeadDays, buildReminders, startOfDay, DAY_MS } = require('../utils/typeTestReminders');
 
+const { sendTypeTestCreatedEmail } = require('../utils/typeTestCreatedEmail');
+
+// Product Category is the product's MGR2 and Sub Category its MGR3 (client, 2026-12-26).
+const PRODUCT_MGRS = ['mgr2', 'mgr3', 'mgr4'].map(path => ({ path, select: 'code description' }));
 const POPULATE = [
-    { path: 'productId', select: 'productName productCode brand status mgr4', populate: { path: 'mgr4', select: 'code description' } },
+    { path: 'productId', select: 'productName productCode brand status mgr2 mgr3 mgr4', populate: PRODUCT_MGRS },
     { path: 'ownerId', select: 'name email' },
     { path: 'backupOwnerId', select: 'name email' }
 ];
@@ -28,6 +32,8 @@ const toDate = (value) => {
 const sameDay = (a, b) => (a ? startOfDay(a).getTime() : null) === (b ? startOfDay(b).getTime() : null);
 const optionalId = (value) => (value && mongoose.Types.ObjectId.isValid(value) ? value : null);
 const text = (value) => String(value ?? '').trim();
+const isEmail = (value) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value);
+const EMAIL_MESSAGE = 'Enter a valid Email ID.';
 
 const daysToExpiry = (record) => {
     const validUntil = record.currentCertificate?.validUntil;
@@ -73,6 +79,7 @@ const loadRecord = (id) => TypeTest.findById(id).populate(POPULATE);
 const sendRecord = async (res, id, status = 200) => {
     const record = await TypeTest.findById(id).populate(POPULATE).lean();
     res.status(status).json(withComputed(record));
+    return record;
 };
 
 const certificateFromBody = (req) => {
@@ -125,7 +132,7 @@ const applyCertificate = (record, cert, req, closeReason) => {
 };
 
 const applyCommonFields = (record, body) => {
-    ['modelName', 'testName', 'testStandard', 'testingAgency', 'nextAction', 'remarks'].forEach(field => {
+    ['modelName', 'testName', 'testStandard', 'testingAgency', 'nextAction', 'remarks', 'ackDocumentUrl', 'conductedByEmail'].forEach(field => {
         if (body[field] !== undefined) record[field] = text(body[field]);
     });
     if (record.testName === '') record.testName = 'Type Test';
@@ -141,7 +148,7 @@ exports.createTypeTest = async (req, res) => {
     try {
         const body = req.body || {};
         if (!body.productId) return res.status(400).json({ message: 'Product is required.' });
-        if (!optionalId(body.ownerId) && !req.user?.id) return res.status(400).json({ message: 'Renewal owner is required.' });
+        if (!optionalId(body.ownerId) && !req.user?.id) return res.status(400).json({ message: 'Test conducted by is required.' });
 
         const record = new TypeTest({
             productId: body.productId,
@@ -152,6 +159,7 @@ exports.createTypeTest = async (req, res) => {
             activities: [activity(req, 'Type test record created')]
         });
         applyCommonFields(record, body);
+        if (record.conductedByEmail && !isEmail(record.conductedByEmail)) return res.status(400).json({ message: EMAIL_MESSAGE });
         if (body.status && TypeTest.TYPE_TEST_STATUSES.includes(body.status) && !['Valid', 'Expired'].includes(body.status)) {
             record.status = body.status;
         }
@@ -176,7 +184,9 @@ exports.createTypeTest = async (req, res) => {
         }
 
         await record.save();
-        await sendRecord(res, record._id, 201);
+        const saved = await sendRecord(res, record._id, 201);
+        // Not awaited: it never throws, and the record is saved whatever happens to the mail.
+        sendTypeTestCreatedEmail({ record: saved, createdBy: req.user?.name });
     } catch (err) {
         console.error('[TypeTest Create Error]', err);
         if (isDuplicateKey(err)) return res.status(400).json({ message: DUPLICATE_MESSAGE });
@@ -232,10 +242,11 @@ exports.updateTypeTest = async (req, res) => {
 
         if (body.productId) record.productId = body.productId;
         applyCommonFields(record, body);
+        if (body.conductedByEmail && !isEmail(record.conductedByEmail)) return res.status(400).json({ message: EMAIL_MESSAGE });
 
         if (body.ownerId && String(body.ownerId) !== String(record.ownerId?._id || record.ownerId)) {
             record.ownerId = body.ownerId;
-            logs.push('Owner changed');
+            logs.push('Test conducted by changed');
         }
         if (body.backupOwnerId !== undefined) {
             const next = optionalId(body.backupOwnerId);
@@ -474,6 +485,45 @@ exports.getTypeTestSummary = async (req, res) => {
     }
 };
 
+/**
+ * GET /form/options: the dropdowns of the test form. `categories` is every active MGR2 value;
+ * `subCategories` every active MGR3 value with the categories (`categoryIds`) whose products carry
+ * it in Product Master, as MGR values have no parent of their own; `products` those marked
+ * "Applicable for Test Type".
+ */
+exports.getFormOptions = async (req, res) => {
+    try {
+        const Product = require('../models/Product');
+        const MGR = require('../models/MGR');
+        const [mgrs, pairs, products] = await Promise.all([
+            MGR.find({ mgrType: { $in: ['MGR2', 'MGR3'] }, status: { $ne: 'Inactive' } })
+                .select('mgrType code description').sort({ code: 1 }).lean(),
+            Product.aggregate([
+                { $match: { mgr2: { $ne: null }, mgr3: { $ne: null } } },
+                { $group: { _id: { mgr2: '$mgr2', mgr3: '$mgr3' } } }
+            ]),
+            Product.find({ applicableForTypeTest: true, status: { $in: ['Active', null] } })
+                .select('productCode productName mgr2 mgr3 mgr4').populate(PRODUCT_MGRS)
+                .sort({ productName: 1 }).lean()
+        ]);
+        const categoriesOf = new Map();
+        pairs.forEach(({ _id: pair }) => {
+            const key = String(pair.mgr3);
+            categoriesOf.set(key, [...(categoriesOf.get(key) || []), String(pair.mgr2)]);
+        });
+        const option = ({ _id, code, description }) => ({ _id, code, description });
+        res.json({
+            categories: mgrs.filter(m => m.mgrType === 'MGR2').map(option),
+            subCategories: mgrs.filter(m => m.mgrType === 'MGR3')
+                .map(m => ({ ...option(m), categoryIds: categoriesOf.get(String(m._id)) || [] })),
+            products
+        });
+    } catch (err) {
+        console.error('[TypeTest Options Error]', err);
+        res.status(500).json({ message: err.message });
+    }
+};
+
 // A record counts as tested once testing has finished: it has a result, a certificate,
 // or has moved past the testing stages.
 const isTested = (r) => ['Pass', 'Fail'].includes(r.testResult)
@@ -485,8 +535,8 @@ exports.getPendingProducts = async (req, res) => {
     try {
         const Product = require('../models/Product');
         const products = await Product.find({ applicableForTypeTest: true })
-            .select('productCode productName status mgr4')
-            .populate('mgr4', 'code description')
+            .select('productCode productName status mgr2 mgr3 mgr4')
+            .populate(PRODUCT_MGRS)
             .sort({ productCode: 1 })
             .lean();
         const records = await TypeTest.find({ productId: { $in: products.map(p => p._id) } })

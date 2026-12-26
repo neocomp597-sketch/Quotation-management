@@ -1,9 +1,14 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { MdExpandLess, MdExpandMore, MdRefresh, MdSearch, MdUnfoldLess, MdUnfoldMore } from 'react-icons/md';
 import { assetDashboardService } from '../services/api';
 import { useAuth } from '../context/AuthContext';
 import MgrAccessNotice from '../components/MgrAccessNotice';
+import BranchChips from '../components/BranchChips';
+import { FiltersButton } from '../components/FiltersFold';
+import useFiltersOpen from '../hooks/useFiltersOpen';
+import useViewBranches from '../hooks/useViewBranches';
+import { pasteEmailList } from '../utils/emailSearch';
 
 /**
  * MGR Asset Dashboard (Inventory; client 2026-11-30, moved from Quotations 2026-12-01): the Invoice Bulk Upload serial numbers of the
@@ -17,6 +22,8 @@ import MgrAccessNotice from '../components/MgrAccessNotice';
  * Each dropdown sits in its level's card, so every MGR shows once (client 2026-12-23: a separate
  * row of dropdowns above the cards showed the MGRs twice). Products without a value of the level
  * are left out of its list (client 2026-12-24: no "No MGR1 in Product Master" row).
+ * Filters holds the branch buttons of Serial No Transfer, and email IDs in the search box (one or
+ * several at once) count only what those people hold (client 2026-12-26); the server does both.
  */
 const LEVELS = ['mgr1', 'mgr2', 'mgr3', 'mgr4', 'mgr5'];
 const levelLabel = (level) => level.toUpperCase();
@@ -72,6 +79,16 @@ const MgrAssetDashboard = () => {
     const pickedLevels = LEVELS.filter((key) => picked[key]);
     const [status, setStatus] = useState('');
     const [search, setSearch] = useState('');
+    const [filtersOpen, toggleFilters] = useFiltersOpen('mgrAssetDashboard.filtersOpen');
+    const { param: branchIds, ...branchPicker } = useViewBranches('mgrDashboard:viewBranches');
+    // Email IDs are looked up on the server, once typing pauses; other text filters the list here.
+    const typedEmails = search.includes('@') ? search.trim() : '';
+    const [emails, setEmails] = useState('');
+    useEffect(() => {
+        const timer = setTimeout(() => setEmails(typedEmails), typedEmails ? 400 : 0);
+        return () => clearTimeout(timer);
+    }, [typedEmails]);
+    const latestRequest = useRef(0);
     const [result, setResult] = useState(null);
     const [loading, setLoading] = useState(true);
     const [error, setError] = useState('');
@@ -79,18 +96,23 @@ const MgrAssetDashboard = () => {
     const [toggled, setToggled] = useState({});
 
     const load = useCallback(async () => {
+        // Only the newest request may fill the screen: an older one can answer later.
+        latestRequest.current += 1;
+        const request = latestRequest.current;
+        const isLatest = () => request === latestRequest.current;
         setLoading(true);
         setError('');
         try {
-            const res = await assetDashboardService.mgrSummary({ status: status || undefined });
-            setResult(res.data || null);
+            const res = await assetDashboardService.mgrSummary({ status: status || undefined, branchIds, emails: emails || undefined });
+            if (isLatest()) setResult(res.data || null);
         } catch (err) {
+            if (!isLatest()) return;
             setResult(null);
             setError(errorText(err, 'Could not load the asset counts'));
         } finally {
-            setLoading(false);
+            if (isLatest()) setLoading(false);
         }
-    }, [status]);
+    }, [status, branchIds, emails]);
 
     useEffect(() => { load(); }, [load]);
 
@@ -122,7 +144,7 @@ const MgrAssetDashboard = () => {
         return [key, { groups: valueGroups.length, assets: valueGroups.reduce((sum, group) => sum + group.count, 0) }];
     })), [shownProducts, mgrById]);
 
-    const text = search.trim().toLowerCase();
+    const text = typedEmails ? '' : search.trim().toLowerCase();
     // `hit`: a product of the group matches the search, so the group opens to show it.
     const groups = useMemo(() => {
         const all = groupsOf(shownProducts, level, mgrById);
@@ -161,7 +183,9 @@ const MgrAssetDashboard = () => {
     const statusLabel = STATUSES.find((option) => option.value === status)?.label;
 
     const shownTotal = groups.reduce((sum, group) => sum + group.count, 0);
-    const branchName = activeBranch?.name || activeBranch?.code || '';
+    const branchName = branchIds
+        ? `${branchPicker.selected.length} selected ${branchPicker.selected.length === 1 ? 'branch' : 'branches'}`
+        : activeBranch?.name || activeBranch?.code || '';
 
     return (
         <div className="space-y-6">
@@ -172,7 +196,8 @@ const MgrAssetDashboard = () => {
                         Invoice Bulk Upload serial numbers{branchName ? <> of <span className="font-bold text-slate-700">{branchName}</span></> : ''}, counted per product under the MGR that Product Master gives it.
                     </p>
                 </div>
-                <div className="flex items-center gap-2 shrink-0">
+                <div className="flex flex-wrap items-center gap-2 shrink-0">
+                    <FiltersButton open={filtersOpen} onToggle={toggleFilters} active={branchIds ? 1 : 0} />
                     <select
                         value={status}
                         onChange={(e) => setStatus(e.target.value)}
@@ -186,6 +211,12 @@ const MgrAssetDashboard = () => {
                     </button>
                 </div>
             </div>
+
+            {filtersOpen && (
+                <div className="rounded-2xl border border-slate-100 bg-white p-4 shadow-sm">
+                    <BranchChips multiple selected={branchPicker.selected} onChange={branchPicker.onChange} />
+                </div>
+            )}
 
             <MgrAccessNotice mgrAccess={result?.mgrAccess} noun="serial numbers" />
 
@@ -261,7 +292,9 @@ const MgrAssetDashboard = () => {
                                     type="text"
                                     value={search}
                                     onChange={(e) => setSearch(e.target.value)}
-                                    placeholder={`Search ${levelLabel(level)} or product...`}
+                                    onPaste={pasteEmailList(setSearch)}
+                                    title="Several email IDs can be searched at once: separate them with commas or spaces"
+                                    placeholder={`Search ${levelLabel(level)}, product or email IDs...`}
                                     className="w-full pl-9 pr-3 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-sm font-semibold outline-none focus:ring-2 focus:ring-primary-500/20 focus:border-primary-500"
                                 />
                             </div>
@@ -280,11 +313,16 @@ const MgrAssetDashboard = () => {
                     </div>
 
                     {error && <p className="rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-xs font-semibold text-rose-700">{error}</p>}
+                    {emails && !loading && !error && (
+                        <p className="rounded-xl border border-primary-200 bg-primary-50 px-3 py-2 text-xs font-semibold text-primary-800 break-words">
+                            Counting only the assets held by: {emails}
+                        </p>
+                    )}
                     {loading && <p className="text-sm text-slate-400">Loading...</p>}
 
                     {!loading && !error && groups.length === 0 && (
                         <p className="p-10 text-center text-sm text-slate-500">
-                            {!products.length
+                            {!products.length && emails ? 'No serial numbers are held by these email IDs.' : !products.length
                                 ? `No serial numbers${branchName ? ` in ${branchName}` : ''}${status ? ' with this status' : ''}.`
                                 : !shownProducts.length ? 'No serial numbers carry the MGR values picked.'
                                     : text ? 'Nothing matches this search.' : `No serial numbers carry a ${levelLabel(level)} value.`}
@@ -340,7 +378,7 @@ const MgrAssetDashboard = () => {
                                 })}
                             </div>
                             <div className="flex items-center justify-between border-t-2 border-slate-100 px-4 pt-3">
-                                <span className="text-sm font-black text-slate-900">Total{text ? ' (search)' : ''}</span>
+                                <span className="text-sm font-black text-slate-900">Total{text || emails ? ' (search)' : ''}</span>
                                 <span className="text-sm font-black text-slate-900 tabular-nums">{formatCount(shownTotal)}</span>
                             </div>
                         </div>

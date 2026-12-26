@@ -1,28 +1,10 @@
 const sendEmail = require('./sendEmail');
 const { formatDateTime } = require('./dateFormat');
+const { clean, appUrl, noticeHtml, noticeText } = require('./noticeEmail');
 
 const CROSS_BRANCH = { bypassBranch: true };
 
 const idOf = (value) => String(value?._id || value || '');
-const clean = (value) => String(value ?? '').replace(/\s+/g, ' ').trim();
-const escapeHtml = (value) => String(value).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-
-const ticketUrl = (ticket) => {
-    const base = clean(process.env.FRONTEND_URL).replace(/\/+$/, '');
-    return `${base && !base.includes('localhost') ? base : 'https://arcrm.co.in'}/csm/tickets/${idOf(ticket)}`;
-};
-
-const emailBody = ({ name, rows, url }) => `
-<div style="background:#f8fafc;padding:32px 16px;font-family:Arial,sans-serif;color:#0f172a">
-  <div style="max-width:560px;margin:0 auto;background:#ffffff;border:1px solid #e2e8f0;border-radius:12px;padding:28px">
-    <h1 style="font-size:20px;margin:0 0 16px">Complaint assigned to you</h1>
-    <p style="font-size:14px;line-height:1.6;margin:0 0 16px">Dear ${escapeHtml(name)},<br>The complaint below has been assigned to you.</p>
-    <table cellpadding="0" cellspacing="0" style="width:100%;font-size:14px;border-collapse:collapse">
-      ${rows.map(([label, value]) => `<tr><td style="padding:8px 12px 8px 0;color:#64748b;vertical-align:top;white-space:nowrap">${label}</td><td style="padding:8px 0;font-weight:bold">${escapeHtml(value)}</td></tr>`).join('\n      ')}
-    </table>
-    <p style="margin:24px 0 0"><a href="${escapeHtml(url)}" style="display:inline-block;background:#0d9488;color:#ffffff;text-decoration:none;font-size:14px;font-weight:bold;padding:12px 20px;border-radius:8px">Open ticket</a></p>
-  </div>
-</div>`;
 
 const send = async ({ ticket, previousEngineerId, assignedBy }) => {
     const engineerId = idOf(ticket?.assignedEngineerId);
@@ -50,7 +32,7 @@ const send = async ({ ticket, previousEngineerId, assignedBy }) => {
     ]);
 
     const name = clean(engineer.name) || to;
-    const url = ticketUrl(ticket);
+    const url = appUrl(`/csm/tickets/${idOf(ticket)}`);
     const values = {
         ticket_no: clean(ticket.ticketNo),
         subject: clean(ticket.issueTitle) || '-',
@@ -67,13 +49,15 @@ const send = async ({ ticket, previousEngineerId, assignedBy }) => {
         ['Raised on', values.raised_on], ['Assigned by', values.assigned_by]
     ];
 
+    const notice = { heading: 'Complaint assigned to you', name, intro: 'The complaint below has been assigned to you.', rows, url, button: 'Open ticket' };
+
     // The template id is always given: without one, sendEmail's MSG91 route uses the OTP template.
     const result = await sendEmail({
         to,
         name,
         subject: `Complaint ${values.ticket_no} has been assigned to you`,
-        html: emailBody({ name, rows, url }),
-        text: `Dear ${name},\n\nThe complaint below has been assigned to you.\n\n${rows.map(([label, value]) => `${label}: ${value}`).join('\n')}\n\nOpen ticket: ${url}`,
+        html: noticeHtml(notice),
+        text: noticeText(notice),
         template_id: process.env.MSG91_TICKET_ASSIGNED_TEMPLATE_ID || 'ticket_assigned',
         variables: { employee_name: name, ...values, ticket_url: url }
     });

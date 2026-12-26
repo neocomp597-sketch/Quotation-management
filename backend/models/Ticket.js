@@ -74,7 +74,8 @@ const TicketSchema = new mongoose.Schema({
     siteName: { type: String, trim: true, default: '' },
     typeId: { type: mongoose.Schema.Types.ObjectId, ref: 'TicketType' },
     priorityId: { type: mongoose.Schema.Types.ObjectId, ref: 'Priority', required: true },
-    pincode: { type: String, required: true },
+    // Required by the ticket forms, except for a ticket raised from Serial No Transfer (ticketController).
+    pincode: { type: String, default: '' },
     assignedSalespersonId: { type: mongoose.Schema.Types.ObjectId, ref: 'Salesperson', default: null },
     branchId: { type: mongoose.Schema.Types.ObjectId, ref: 'Branch', default: null, index: true },
     createdBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User' },

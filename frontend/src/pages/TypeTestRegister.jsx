@@ -1,16 +1,18 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useNavigate, useSearchParams } from 'react-router-dom';
-import { typeTestService, productService, userService, uploadService } from '../services/api';
+import { typeTestService, userService, uploadService } from '../services/api';
 import { formatDate, formatDateTime, resolveImageUrl } from '../utils/helpers';
 import {
     MdDashboard, MdListAlt, MdInventory2, MdSchedule, MdFactCheck, MdAdd, MdDownload,
-    MdCloudUpload, MdAssignment, MdVerified, MdUpdate, MdErrorOutline, MdInfoOutline, MdArrowBack, MdPendingActions
+    MdCloudUpload, MdAssignment, MdVerified, MdUpdate, MdErrorOutline, MdInfoOutline, MdArrowBack, MdPendingActions,
+    MdMinimize, MdOpenInFull, MdClose
 } from 'react-icons/md';
 import { toast } from 'react-toastify';
 import { useAuth } from '../context/AuthContext';
 import usePermission from '../hooks/usePermission';
 import DateInput from '../components/DateInput';
+import SearchableSelect from '../components/SearchableSelect';
 import { byLatestTest } from '../utils/typeTests';
 import * as XLSX from 'xlsx';
 
@@ -27,6 +29,7 @@ const PAGES = [
 ];
 
 const INPUT = 'w-full px-3 py-2 bg-slate-50 border border-slate-200 text-sm text-slate-700 font-semibold rounded-xl focus:outline-none focus:border-teal-500 focus:bg-white';
+const SELECT_BUTTON = `${INPUT} flex items-center justify-between gap-2 text-left`;
 const LABEL = 'block text-xs font-bold text-slate-500 mb-1 uppercase';
 const PANEL = 'min-w-0 bg-white border border-slate-100 rounded-2xl p-5 shadow-sm';
 const TH = 'py-3.5 px-4 text-left text-xs font-bold text-slate-400 uppercase bg-slate-50/50 border-b border-slate-100 whitespace-nowrap';
@@ -50,11 +53,22 @@ const Badge = ({ value }) => (
 
 const toInputDate = (d) => (d ? new Date(d).toISOString().split('T')[0] : '');
 const productText = (p) => (p ? `${p.productCode ? `${p.productCode} — ` : ''}${p.productName || ''}` : '');
-const mgr4Text = (p) => {
-    const m = p?.mgr4;
-    if (!m || typeof m !== 'object') return 'Not set';
-    return [m.code, m.description].filter(Boolean).join(' - ') || 'Not set';
+const mgrText = (m, empty = 'Not set') => {
+    if (!m || typeof m !== 'object') return empty;
+    const code = String(m.code || '').trim();
+    const description = String(m.description || '').trim();
+    return (code.toLowerCase() === description.toLowerCase() ? code : [code, description].filter(Boolean).join(' - ')) || empty;
 };
+const mgr4Text = (p) => mgrText(p?.mgr4);
+// Product Category is the product's MGR2 and Sub Category its MGR3 in Product Master (client, 2026-12-26).
+const categoryText = (p) => mgrText(p?.mgr2, '');
+const subCategoryText = (p) => mgrText(p?.mgr3, '');
+const idText = (v) => String(v?._id || v || '');
+// What the form keeps of a chosen product (populated mgr2 / mgr3 / mgr4).
+const productFields = (p) => ({
+    productId: idText(p), productCode: p?.productCode || '', productName: p?.productName || '', productMgr4: mgr4Text(p),
+    categoryId: idText(p?.mgr2), subCategoryId: idText(p?.mgr3)
+});
 const fmt = (d) => (d ? formatDate(d) : '—');
 const muted = 'text-xs text-slate-500';
 const expiryNote = (r) => {
@@ -70,36 +84,19 @@ const nextReminderText = (r) => {
 };
 
 const EMPTY_FORM = {
-    productId: '', productCode: '', productName: '', productMgr4: '', modelName: '', testName: '', testStandard: '', testingAgency: '',
+    categoryId: '', subCategoryId: '', productId: '', productCode: '', productName: '', productMgr4: '', modelName: '', testName: '', testStandard: '', testingAgency: '',
     status: 'Not Started', testResult: 'Pending', testStartDate: '', testCompletionDate: '',
-    certificateNo: '', issueDate: '', validUntil: '', documentUrl: '',
-    ownerId: '', backupOwnerId: '', reminderLeadDays: '180', renewalStatus: 'Not Due',
+    certificateNo: '', issueDate: '', validUntil: '', documentUrl: '', ackDocumentUrl: '',
+    ownerId: '', conductedByEmail: '', reminderLeadDays: '', renewalStatus: 'Not Due',
     nextAction: '', nextActionDate: '', remarks: ''
 };
-// One reminder lead time is chosen per record. Records saved with several lead times
-// (the old 180,90,30 default) open with the earliest of them that is still an option.
-const LEAD_DAY_OPTIONS = ['180', '90', '30'];
-const leadDayOption = (days) => (
-    LEAD_DAY_OPTIONS.find(o => (days || []).map(String).includes(o)) || LEAD_DAY_OPTIONS[0]
-);
+// "120, 60, 15" -> ['120', '60', '15']; null when something else was typed.
+const parseLeadDays = (text) => {
+    const parts = String(text || '').split(/[\s,]+/).filter(Boolean);
+    return parts.length && parts.every(p => /^\d{1,4}$/.test(p) && Number(p) > 0 && Number(p) <= 3650) ? parts : null;
+};
 
-// Single choice shown as buttons; the chosen one is filled teal.
-const ChoiceGroup = ({ name, options, value, onChange }) => (
-    <div role="radiogroup" className="flex gap-2">
-        {options.map(o => {
-            const selected = value === o.value;
-            return (
-                <label
-                    key={o.value}
-                    className={`flex-1 flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl border text-sm font-black cursor-pointer transition-all focus-within:ring-2 focus-within:ring-teal-500/40 ${selected ? 'bg-teal-600 border-teal-600 text-white shadow-md' : 'bg-slate-50 border-slate-200 text-slate-600 hover:bg-teal-50 hover:border-teal-200'}`}
-                >
-                    <input type="radio" name={name} value={o.value} checked={selected} onChange={() => onChange(o.value)} className="sr-only" />
-                    {o.label}
-                </label>
-            );
-        })}
-    </div>
-);
+const emailOf = (r) => r.conductedByEmail || r.ownerId?.email || '';
 
 const EMPTY_RENEWAL = { renewalStatus: 'Not Due', nextAction: '', nextActionDate: '', certificateNo: '', validUntil: '', documentUrl: '', note: '' };
 
@@ -141,126 +138,33 @@ const Mgr4Tip = ({ value, name }) => (
     </>
 );
 
-// Server-side product search, since the catalog is too large for a plain dropdown.
-// Lists only products marked "Applicable for Test Type" in Product Master.
-const searchProducts = async (search, searchIn) => {
-    const res = await productService.getAll({ search, searchIn, limit: 20, page: 1, typeTest: 'true' });
-    return res.data?.data || res.data || [];
-};
-const sameText = (a, b) => String(a || '').replace(/\s+/g, ' ').trim().toLowerCase() === String(b || '').replace(/\s+/g, ' ').trim().toLowerCase();
-
-// One of the two product boxes on the test form: `field` is productCode or productName.
-// The parent owns both texts, so choosing a product here fills the other box too.
-// Text typed without choosing is matched exactly when the box closes; it stays unselected
-// when no product, or more than one, has that code or name.
-const ProductField = ({ field, id, value, selected, tooltip, placeholder, onType, onSelect }) => {
-    const searchIn = field === 'productCode' ? 'code' : 'name';
-    const [results, setResults] = useState([]);
-    const [open, setOpen] = useState(false);
-    const [note, setNote] = useState('');
-    const boxRef = useRef(null);
-
-    useEffect(() => {
-        if (!open) return undefined;
-        const timer = setTimeout(async () => {
-            try {
-                setResults(await searchProducts(value, searchIn));
-            } catch (err) {
-                console.error('Product search failed:', err);
-            }
-        }, 300);
-        return () => clearTimeout(timer);
-    }, [value, open]);
-
-    // Clicking or tabbing anywhere outside closes the list.
-    useEffect(() => {
-        const close = (e) => { if (boxRef.current && !boxRef.current.contains(e.target)) setOpen(false); };
-        document.addEventListener('mousedown', close);
-        document.addEventListener('focusin', close);
-        return () => {
-            document.removeEventListener('mousedown', close);
-            document.removeEventListener('focusin', close);
-        };
-    }, []);
-
-    useEffect(() => {
-        if (open || selected || !value.trim()) return undefined;
-        let cancelled = false;
-        searchProducts(value, searchIn)
-            .then(list => {
-                if (cancelled) return;
-                const matches = list.filter(p => sameText(p[field], value));
-                const what = field === 'productCode' ? 'code' : 'name';
-                if (matches.length === 1) onSelect(matches[0], { field, text: value });
-                else setNote(matches.length
-                    ? `More than one product has this ${what}. Choose one from the list.`
-                    : `No product with this ${what} is applicable for test type.`);
-            })
-            .catch(err => console.error('Product lookup failed:', err));
-        return () => { cancelled = true; };
-    }, [open]);
-
-    const label = (p) => (field === 'productCode'
-        ? <><b className="block text-slate-900">{p.productCode || '—'}</b><span className={muted}>{p.productName}</span></>
-        : <><b className="block text-slate-900">{p.productName}</b><span className={muted}>{p.productCode || 'No code'}</span></>);
-
-    return (
-        <div className="relative" ref={boxRef}>
-            <Tooltip content={!open && tooltip ? <Mgr4Tip value={tooltip} /> : null} className="block">
-                <input
-                    id={id}
-                    type="text"
-                    value={value}
-                    autoComplete="off"
-                    onFocus={() => { setNote(''); setOpen(true); }}
-                    onChange={e => { setNote(''); setOpen(true); onType(e.target.value); }}
-                    onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); setOpen(false); } }}
-                    placeholder={placeholder}
-                    className={INPUT}
-                />
-            </Tooltip>
-            {open && (
-                <div className="absolute z-50 mt-1 w-full max-h-60 overflow-y-auto bg-white border border-slate-200 rounded-lg shadow-lg">
-                    {results.length === 0 ? (
-                        <div className="px-3 py-2 text-xs text-slate-400">No products found. Set "Applicable for Test Type" to Yes in Product Master.</div>
-                    ) : results.map(p => (
-                        <Tooltip key={p._id} content={<Mgr4Tip value={mgr4Text(p)} />} className="block">
-                            <button
-                                type="button"
-                                onClick={() => { onSelect(p); setOpen(false); }}
-                                className="block w-full text-left px-3 py-2 text-sm text-slate-700 hover:bg-teal-50"
-                            >
-                                {label(p)}
-                            </button>
-                        </Tooltip>
-                    ))}
-                </div>
-            )}
-            {note && !selected && value.trim() && <div className="mt-1 text-xs font-semibold text-rose-600">{note}</div>}
-        </div>
-    );
-};
-
-const FileField = ({ id, value, onChange }) => {
+// PDF, Word or a photo / scan. Images go through the image upload, which takes up to 5 MB.
+const FILE_ACCEPT = '.pdf,.doc,.docx,.png,.jpg,.jpeg';
+const FileField = ({ id, value, onChange, noun = 'certificate' }) => {
     const [uploading, setUploading] = useState(false);
+    const Noun = noun.charAt(0).toUpperCase() + noun.slice(1);
     const handleFile = async (e) => {
         const file = e.target.files?.[0];
         if (!file) return;
-        if (file.size > 10 * 1024 * 1024) {
-            toast.error('Certificate file must be 10 MB or smaller.');
+        const isImage = /\.(png|jpe?g)$/i.test(file.name);
+        const maxMb = isImage ? 5 : 10;
+        const problem = !isImage && !/\.(pdf|docx?)$/i.test(file.name) ? 'Choose a PDF, Word, PNG or JPG file.'
+            : file.size > maxMb * 1024 * 1024 ? `${isImage ? 'An image' : 'The file'} must be ${maxMb} MB or smaller.` : '';
+        if (problem) {
+            toast.error(problem);
             e.target.value = '';
             return;
         }
         setUploading(true);
         try {
-            const res = await uploadService.uploadPdf(file);
+            const res = await (isImage ? uploadService.uploadImage(file) : uploadService.uploadPdf(file));
             const url = res.data?.url || res.data?.fileUrl || res.data?.imageUrl;
             if (!url) throw new Error('Upload did not return a file URL');
             onChange(url);
-            toast.success('Certificate uploaded.');
+            toast.success(`${Noun} uploaded.`);
         } catch (err) {
-            console.error('Certificate upload failed:', err);
-            toast.error(err.response?.data?.message || 'Failed to upload certificate.');
+            console.error(`${Noun} upload failed:`, err);
+            toast.error(err.response?.data?.message || `Failed to upload the ${noun}.`);
         } finally {
             setUploading(false);
             e.target.value = '';
@@ -269,14 +173,14 @@ const FileField = ({ id, value, onChange }) => {
     return (
         <div>
             <label htmlFor={id} className={`inline-flex items-center gap-1.5 px-3 py-2 border border-dashed border-teal-300 bg-teal-50 text-teal-700 text-xs font-bold rounded-xl cursor-pointer hover:bg-teal-100 ${uploading ? 'opacity-60 pointer-events-none' : ''}`}>
-                <MdCloudUpload size={16} /> {uploading ? 'Uploading...' : value ? 'Replace certificate PDF' : 'Upload certificate PDF'}
+                <MdCloudUpload size={16} /> {uploading ? 'Uploading...' : value ? `Replace ${noun}` : `Upload ${noun}`}
             </label>
-            <input id={id} type="file" accept=".pdf,application/pdf" onChange={handleFile} disabled={uploading} className="hidden" />
+            <input id={id} type="file" accept={FILE_ACCEPT} onChange={handleFile} disabled={uploading} className="hidden" />
             <div className={`${muted} mt-1.5`}>
                 {uploading ? 'Uploading...' : value ? (
-                    <>Current file: <a href={resolveImageUrl(value)} target="_blank" rel="noopener noreferrer" className="text-teal-700 font-bold hover:underline">View certificate</a>
+                    <>Current file: <a href={resolveImageUrl(value)} target="_blank" rel="noopener noreferrer" className="text-teal-700 font-bold hover:underline">View {noun}</a>
                         {' '}<button type="button" onClick={() => onChange('')} className="text-red-600 font-semibold ml-1">Remove</button></>
-                ) : 'No certificate file uploaded. PDF, up to 10 MB.'}
+                ) : `No ${noun} uploaded. PDF or Word up to 10 MB, PNG or JPG up to 5 MB.`}
             </div>
         </div>
     );
@@ -288,6 +192,13 @@ const Field = ({ label, htmlFor, full, wide, children }) => (
         {children}
     </div>
 );
+
+// The dropdowns above Product & Model Master.
+const EMPTY_PRODUCT_FILTERS = { code: '', category: '', subCategory: '', name: '', model: '', conductedBy: '', status: '' };
+const PRODUCT_FILTERS = [
+    ['code', 'All product codes'], ['category', 'All product categories'], ['subCategory', 'All sub categories'], ['name', 'All product names'],
+    ['model', 'All models'], ['conductedBy', 'All test conducted by'], ['status', 'All statuses']
+];
 
 const TypeTestRegister = () => {
     const { user: currentUser, can } = useAuth();
@@ -305,7 +216,7 @@ const TypeTestRegister = () => {
     const [testStatus, setTestStatus] = useState('');
     const [activeFilter, setActiveFilter] = useState('active');
     const [productSearch, setProductSearch] = useState('');
-    const [productStatus, setProductStatus] = useState('');
+    const [productFilters, setProductFilters] = useState(EMPTY_PRODUCT_FILTERS);
     const [renewalSearch, setRenewalSearch] = useState('');
     const [renewalFilter, setRenewalFilter] = useState('');
     // Dashboard card or pipeline row the user clicked; '' shows upcoming renewals.
@@ -322,20 +233,34 @@ const TypeTestRegister = () => {
     const [renewal, setRenewal] = useState(EMPTY_RENEWAL);
     const [historyRecord, setHistoryRecord] = useState(null);
     const [saving, setSaving] = useState(false);
+    // The form put aside with Minimize: its entries stay, shown as a bar until restored or closed.
+    const [minimized, setMinimized] = useState(false);
+    // Dropdowns of the form: MGR2 / MGR3 values and the products applicable for type test.
+    const [options, setOptions] = useState({ categories: [], subCategories: [], products: [], state: 'loading' });
 
     const showPage = (key) => setSearchParams({ tab: key });
     const setField = (field, value) => setForm(prev => ({ ...prev, [field]: value }));
 
-    // Product code and product name always describe the same chosen product. Editing either
-    // box drops the choice and clears the other box rather than leaving a stale pair.
-    const typeProduct = (field, text) => setForm(prev => ({ ...prev, productId: '', productCode: '', productName: '', productMgr4: '', [field]: text }));
-    // `typed` comes with an exact-match lookup that finishes later; it only applies while that
-    // box still holds the text that was looked up and nothing was chosen meanwhile.
-    const selectProduct = (p, typed) => setForm(prev => (
-        typed && (prev.productId || prev[typed.field] !== typed.text)
-            ? prev
-            : { ...prev, productId: p._id, productCode: p.productCode || '', productName: p.productName || '', productMgr4: mgr4Text(p) }
-    ));
+    const loadOptions = () => typeTestService.getFormOptions()
+        .then(res => setOptions({ categories: [], subCategories: [], products: [], ...res.data, state: 'ready' }))
+        .catch(err => {
+            console.error('Failed to load the product dropdowns:', err);
+            setOptions(prev => ({ ...prev, state: 'error' }));
+        });
+
+    // Category -> sub category -> product. A change above clears a choice below that no longer fits;
+    // choosing a product first fills its category and sub category.
+    const NO_PRODUCT = { productId: '', productCode: '', productName: '', productMgr4: '' };
+    const chooseCategory = (categoryId) => setForm(prev => ({ ...prev, ...NO_PRODUCT, categoryId, subCategoryId: '' }));
+    const chooseSubCategory = (subCategoryId) => setForm(prev => ({ ...prev, ...NO_PRODUCT, subCategoryId }));
+    const chooseProduct = (id) => {
+        const product = options.products.find(p => p._id === id);
+        setForm(prev => (product ? { ...prev, ...productFields(product) } : { ...prev, ...NO_PRODUCT }));
+    };
+    // The Email ID follows the person, and can still be changed.
+    const chooseConductedBy = (ownerId) => setForm(prev => ({
+        ...prev, ownerId, conductedByEmail: users.find(u => u._id === ownerId)?.email || ''
+    }));
 
     const loadPending = () => typeTestService.getPending()
         .then(res => setPending(res.data || []))
@@ -356,6 +281,7 @@ const TypeTestRegister = () => {
 
     useEffect(() => {
         loadRecords();
+        loadOptions();
         userService.getAll({ limit: 1000 })
             .then(res => setUsers(res.data?.data || res.data?.docs || res.data || []))
             .catch(err => console.error('Failed to load users:', err));
@@ -391,10 +317,7 @@ const TypeTestRegister = () => {
             const c = record.currentCertificate || {};
             setEditingId(record._id);
             setForm({
-                productId: record.productId?._id || record.productId || '',
-                productCode: record.productId?.productCode || '',
-                productName: record.productId?.productName || '',
-                productMgr4: mgr4Text(record.productId),
+                ...productFields(record.productId),
                 modelName: record.modelName || '',
                 testName: record.testName || '',
                 testStandard: record.testStandard || '',
@@ -407,9 +330,10 @@ const TypeTestRegister = () => {
                 issueDate: toInputDate(c.issueDate),
                 validUntil: toInputDate(c.validUntil),
                 documentUrl: c.documentUrl || '',
+                ackDocumentUrl: record.ackDocumentUrl || '',
                 ownerId: record.ownerId?._id || record.ownerId || '',
-                backupOwnerId: record.backupOwnerId?._id || record.backupOwnerId || '',
-                reminderLeadDays: leadDayOption(record.reminderLeadDays),
+                conductedByEmail: record.conductedByEmail || record.ownerId?.email || '',
+                reminderLeadDays: (record.reminderLeadDays || []).join(', '),
                 renewalStatus: record.renewalStatus || 'Not Due',
                 nextAction: record.nextAction || '',
                 nextActionDate: toInputDate(record.nextActionDate),
@@ -417,18 +341,33 @@ const TypeTestRegister = () => {
             });
         } else {
             setEditingId(null);
-            setForm({ ...EMPTY_FORM, ownerId: currentUser?.id || '', ...preset });
+            setForm({ ...EMPTY_FORM, ownerId: currentUser?.id || '', conductedByEmail: currentUser?.email || '', ...preset });
         }
+        setMinimized(false);
         setFormOpen(true);
         window.scrollTo(0, 0);
     };
 
     const openTestPage = (record = null, preset = {}) => {
+        if (minimized && !window.confirm('A minimized test record form is still open. Discard what was entered in it?')) return;
         fillForm(record, preset);
         setSearchParams({ tab: page, form: record?._id || 'new' });
     };
 
+    const minimizeForm = () => {
+        setMinimized(true);
+        setFormOpen(false);
+        setSearchParams({ tab: page });
+    };
+    const restoreForm = () => {
+        setMinimized(false);
+        setFormOpen(true);
+        setSearchParams({ tab: page, form: editingId || 'new' });
+        window.scrollTo(0, 0);
+    };
+
     const closeForm = () => {
+        setMinimized(false);
         setFormOpen(false);
         setSearchParams({ tab: page }, { replace: true });
     };
@@ -439,6 +378,12 @@ const TypeTestRegister = () => {
             return;
         }
         if (formOpen || loading) return;
+        // Browser Forward to a minimized form brings it back as it was.
+        if (minimized && formParam === (editingId || 'new')) {
+            setMinimized(false);
+            setFormOpen(true);
+            return;
+        }
         if (formParam === 'new') {
             fillForm();
         } else {
@@ -450,16 +395,18 @@ const TypeTestRegister = () => {
 
     const saveTest = async (e) => {
         e.preventDefault();
-        if (!form.productId) return toast.warning('Select a product by its code or name.');
+        if (!form.productId) return toast.warning('Select the product name.');
         if (!form.testName.trim()) return toast.warning('Enter the test name.');
-        if (!form.ownerId) return toast.warning('Select the renewal owner.');
-        if (form.backupOwnerId && form.backupOwnerId === form.ownerId) return toast.warning('Backup owner must be a different person.');
+        if (!form.ownerId) return toast.warning('Select who conducted the test.');
+        const leadDays = parseLeadDays(form.reminderLeadDays);
+        if (!leadDays) return toast.warning('Enter the reminder lead times in days, separated by commas, e.g. 120, 60, 15.');
         if ((form.certificateNo || form.validUntil) && !(form.certificateNo && form.validUntil)) {
             return toast.warning('Enter both the certificate number and the valid until date.');
         }
         if (form.status === 'Valid' && !form.validUntil) return toast.warning('A Valid test needs a certificate and valid until date.');
 
-        const { productCode: _productCode, productName: _productName, productMgr4: _productMgr4, ...payload } = form;
+        const { productCode: _productCode, productName: _productName, productMgr4: _productMgr4, categoryId: _categoryId, subCategoryId: _subCategoryId, ...fields } = form;
+        const payload = { ...fields, reminderLeadDays: leadDays.join(',') };
         setSaving(true);
         try {
             if (editingId) {
@@ -470,7 +417,7 @@ const TypeTestRegister = () => {
                 const res = await typeTestService.create(payload);
                 setRecords(prev => [res.data, ...prev]);
                 loadPending();
-                toast.success('Type test record created.');
+                toast.success(payload.conductedByEmail ? `Type test record created. An email goes to ${payload.conductedByEmail}.` : 'Type test record created.');
             }
             closeForm();
         } catch (err) {
@@ -628,6 +575,8 @@ const TypeTestRegister = () => {
     const exportCSV = () => {
         const rows = records.map(r => ({
             'Product Code': r.productId?.productCode || '',
+            'Product Category': categoryText(r.productId),
+            'Sub Category': subCategoryText(r.productId),
             'Product Name': r.productId?.productName || '',
             'Model': r.modelName || '',
             'Test Name': r.testName || '',
@@ -639,8 +588,10 @@ const TypeTestRegister = () => {
             'Issue Date': toInputDate(r.currentCertificate?.issueDate),
             'Completion Date': toInputDate(r.currentCertificate?.testCompletionDate),
             'Valid Until': toInputDate(r.currentCertificate?.validUntil),
-            'Owner': r.ownerId?.name || '',
-            'Backup': r.backupOwnerId?.name || '',
+            'Test Conducted By': r.ownerId?.name || '',
+            'Email ID': emailOf(r),
+            'Reminder Lead Times (Days)': (r.reminderLeadDays || []).join(', '),
+            'Test Start Acknowledgement Receipt': r.ackDocumentUrl ? resolveImageUrl(r.ackDocumentUrl) : '',
             'Renewal Status': r.renewalState,
             'Next Action': r.nextAction || '',
             'Action Due Date': toInputDate(r.nextActionDate),
@@ -675,7 +626,7 @@ const TypeTestRegister = () => {
     const dashRows = dashSelection ? [...dashSelection.rows].sort(byExpiry) : upcoming;
 
     const testList = records.filter(r => {
-        const hay = [r.productId?.productCode, r.productId?.productName, r.modelName, r.testName, r.testStandard, r.currentCertificate?.certificateNo, r.ownerId?.name].join(' ').toLowerCase();
+        const hay = [r.productId?.productCode, categoryText(r.productId), subCategoryText(r.productId), r.productId?.productName, r.modelName, r.testName, r.testStandard, r.currentCertificate?.certificateNo, r.ownerId?.name, emailOf(r)].join(' ').toLowerCase();
         return hay.includes(testSearch.toLowerCase())
             && (!testStatus || r.displayStatus === testStatus)
             && (activeFilter === 'all' || (activeFilter === 'active' ? r.isActive : !r.isActive));
@@ -691,16 +642,29 @@ const TypeTestRegister = () => {
         return [...map.values()].map(g => ({
             ...g,
             status: g.records.some(r => r.isActive) ? 'Active' : 'Inactive',
-            owners: [...new Set(g.records.map(r => r.ownerId?.name).filter(Boolean))].join(', ')
+            ownerNames: [...new Set(g.records.map(r => r.ownerId?.name).filter(Boolean))]
+        })).map(g => ({
+            ...g,
+            owners: g.ownerNames.join(', '),
+            // The values each dropdown filter compares.
+            values: {
+                code: [g.product.productCode], category: [categoryText(g.product)], subCategory: [subCategoryText(g.product)],
+                name: [g.product.productName], model: [g.modelName], conductedBy: g.ownerNames, status: [g.status]
+            }
         }));
     }, [records]);
+    const fitsProductFilters = (g, except) => PRODUCT_FILTERS.every(([key]) => key === except || !productFilters[key] || g.values[key].includes(productFilters[key]));
     const productList = productGroups.filter(g => {
-        const hay = [g.product.productCode, g.product.productName, g.modelName, g.owners].join(' ').toLowerCase();
-        return hay.includes(productSearch.toLowerCase()) && (!productStatus || g.status === productStatus);
+        const hay = [g.product.productCode, categoryText(g.product), subCategoryText(g.product), g.product.productName, g.modelName, g.owners].join(' ').toLowerCase();
+        return hay.includes(productSearch.toLowerCase()) && fitsProductFilters(g);
     });
+    // Each dropdown offers what the other dropdowns leave, and always its own choice.
+    const productFilterOptions = (key) => [...new Set([
+        ...productGroups.filter(g => fitsProductFilters(g, key)).flatMap(g => g.values[key]), productFilters[key]
+    ].filter(Boolean))].sort((x, y) => x.localeCompare(y, 'en', { sensitivity: 'base', numeric: true }));
 
     const renewalList = activeRecords.filter(r => {
-        const hay = [r.productId?.productName, r.productId?.productCode, r.modelName, r.ownerId?.name, r.backupOwnerId?.name, r.currentCertificate?.certificateNo, r.testName].join(' ').toLowerCase();
+        const hay = [categoryText(r.productId), subCategoryText(r.productId), r.productId?.productName, r.productId?.productCode, r.modelName, r.ownerId?.name, emailOf(r), r.currentCertificate?.certificateNo, r.testName].join(' ').toLowerCase();
         return hay.includes(renewalSearch.toLowerCase()) && (!renewalFilter || r.renewalState === renewalFilter);
     }).sort(byExpiry);
 
@@ -708,6 +672,7 @@ const TypeTestRegister = () => {
     // Long product names are cut to two lines (the model line to one); hovering shows them in full.
     const ProductCell = ({ r, sub }) => (
         <td className={`${TD} min-w-[220px] max-w-[340px]`}>
+            <span className={`${muted} block break-words`}>{categoryText(r.productId) || 'No category'} / {subCategoryText(r.productId) || 'No sub category'}</span>
             <Tooltip content={<Mgr4Tip value={mgr4Text(r.productId)} name={productName(r)} />} className="block">
                 <b className="text-slate-900 cursor-help line-clamp-2 break-words">{productName(r)}</b>
             </Tooltip>
@@ -740,6 +705,22 @@ const TypeTestRegister = () => {
         </div>
     );
 
+    const mgrOption = (m) => ({ value: idText(m), label: mgrText(m) });
+    // A record being edited keeps showing values that are no longer offered (made inactive since).
+    const withCurrent = (list, value, label) => (value && !list.some(o => o.value === value) ? [{ value, label }, ...list] : list);
+    const editedProduct = editingId ? records.find(r => r._id === editingId)?.productId : null;
+    const categoryOptions = withCurrent(options.categories.map(mgrOption), form.categoryId, categoryText(editedProduct) || 'Current category');
+    const subCategoryOptions = withCurrent(
+        options.subCategories.filter(m => !form.categoryId || m.categoryIds.includes(form.categoryId)).map(mgrOption),
+        form.subCategoryId, subCategoryText(editedProduct) || 'Current sub category'
+    );
+    const productOptions = withCurrent(
+        options.products
+            .filter(p => (!form.categoryId || idText(p.mgr2) === form.categoryId) && (!form.subCategoryId || idText(p.mgr3) === form.subCategoryId))
+            .map(p => ({ value: p._id, label: productText(p) })),
+        form.productId, productText(form)
+    );
+
     if (formOpen) {
         return (
             <div className="space-y-6 min-w-0">
@@ -754,6 +735,7 @@ const TypeTestRegister = () => {
                         </div>
                     </div>
                     <div className="flex items-center gap-2">
+                        <button type="button" className={SECONDARY} onClick={minimizeForm} title="Put the form aside and keep what was entered"><MdMinimize size={18} /> Minimize</button>
                         <button type="button" className={SECONDARY} onClick={closeForm}>Cancel</button>
                         <button type="submit" form="type-test-form" disabled={saving} className={PRIMARY}>{saving ? 'Saving...' : 'Save record'}</button>
                     </div>
@@ -762,29 +744,23 @@ const TypeTestRegister = () => {
                 <div className={PANEL}>
                     <form id="type-test-form" onSubmit={saveTest}>
                         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3.5">
-                            <Field label="Product code *" htmlFor="tProductCode">
-                                <ProductField
-                                    field="productCode"
-                                    id="tProductCode"
-                                    value={form.productCode}
-                                    selected={Boolean(form.productId)}
-                                    tooltip={form.productId ? (form.productMgr4 || 'Not set') : ''}
-                                    placeholder="Search product code"
-                                    onType={text => typeProduct('productCode', text)}
-                                    onSelect={selectProduct}
-                                />
+                            <Field label="Product category">
+                                <SearchableSelect options={categoryOptions} value={form.categoryId} onChange={chooseCategory} inputClass={SELECT_BUTTON} wrapText
+                                    placeholder="Select category" noResultsText="No matching MGR2 value." />
                             </Field>
-                            <Field label="Product name *" htmlFor="tProductName" wide>
-                                <ProductField
-                                    field="productName"
-                                    id="tProductName"
-                                    value={form.productName}
-                                    selected={Boolean(form.productId)}
-                                    tooltip={form.productId ? (form.productMgr4 || 'Not set') : ''}
-                                    placeholder="Search product name"
-                                    onType={text => typeProduct('productName', text)}
-                                    onSelect={selectProduct}
-                                />
+                            <Field label="Sub category">
+                                <SearchableSelect options={subCategoryOptions} value={form.subCategoryId} onChange={chooseSubCategory} inputClass={SELECT_BUTTON} wrapText
+                                    placeholder="Select sub category" noResultsText={form.categoryId ? 'No product of this category has an MGR3 value.' : 'No matching MGR3 value.'} />
+                            </Field>
+                            <Field label="Product name *">
+                                <Tooltip content={form.productId ? <Mgr4Tip value={form.productMgr4} /> : null} className="block">
+                                    <SearchableSelect options={productOptions} value={form.productId} onChange={chooseProduct} inputClass={SELECT_BUTTON} wrapText
+                                        placeholder="Select product name"
+                                        noResultsText={options.state === 'loading' ? 'Loading products...' : 'No product here is applicable for type test. Set "Applicable for Test Type" to Yes in Product Master.'} />
+                                </Tooltip>
+                                {options.state === 'error' && (
+                                    <div className="mt-1 text-xs font-semibold text-rose-600">The products could not be loaded. <button type="button" onClick={loadOptions} className="underline">Try again</button></div>
+                                )}
                             </Field>
                             <Field label="Model" htmlFor="tModel"><input id="tModel" className={INPUT} value={form.modelName} onChange={e => setField('modelName', e.target.value)} placeholder="Model number" /></Field>
                             <Field label="Test name *" htmlFor="tTestName"><input id="tTestName" className={INPUT} value={form.testName} onChange={e => setField('testName', e.target.value)} placeholder="e.g. Temperature rise test" /></Field>
@@ -805,25 +781,19 @@ const TypeTestRegister = () => {
                             <Field label="Certificate number" htmlFor="tCert"><input id="tCert" className={INPUT} value={form.certificateNo} onChange={e => setField('certificateNo', e.target.value)} placeholder="Certificate reference" /></Field>
                             <Field label="Certificate issue date"><DateInput type="date" className={INPUT} value={form.issueDate} onChange={e => setField('issueDate', e.target.value)} /></Field>
                             <Field label="Valid until date"><DateInput type="date" className={INPUT} value={form.validUntil} onChange={e => setField('validUntil', e.target.value)} /></Field>
-                            <Field label="Renewal owner *" htmlFor="tOwner">
-                                <select id="tOwner" className={INPUT} value={form.ownerId} onChange={e => setField('ownerId', e.target.value)}>
+                            <Field label="Test conducted by *" htmlFor="tOwner">
+                                <select id="tOwner" className={INPUT} value={form.ownerId} onChange={e => chooseConductedBy(e.target.value)}>
                                     <option value="">Responsible person</option>
                                     {users.map(u => <option key={u._id} value={u._id}>{u.name}</option>)}
                                 </select>
                             </Field>
-                            <Field label="Backup owner" htmlFor="tBackup">
-                                <select id="tBackup" className={INPUT} value={form.backupOwnerId} onChange={e => setField('backupOwnerId', e.target.value)}>
-                                    <option value="">Backup person</option>
-                                    {users.map(u => <option key={u._id} value={u._id}>{u.name}</option>)}
-                                </select>
+                            <Field label="Email ID" htmlFor="tEmail">
+                                <input id="tEmail" type="email" className={INPUT} value={form.conductedByEmail} onChange={e => setField('conductedByEmail', e.target.value)} placeholder="name@company.com" />
+                                {!editingId && <div className={`${muted} mt-1`}>Gets an email when this record is created.</div>}
                             </Field>
-                            <Field label="Reminder lead time (days before expiry)">
-                                <ChoiceGroup
-                                    name="reminderLeadDays"
-                                    options={LEAD_DAY_OPTIONS.map(d => ({ value: d, label: `${d} days` }))}
-                                    value={form.reminderLeadDays}
-                                    onChange={v => setField('reminderLeadDays', v)}
-                                />
+                            <Field label="Reminder lead times (days) *" htmlFor="tLead">
+                                <input id="tLead" inputMode="numeric" className={INPUT} value={form.reminderLeadDays} onChange={e => setField('reminderLeadDays', e.target.value)} placeholder="e.g. 120, 60, 15" />
+                                <div className={`${muted} mt-1`}>Days before expiry, separated by commas.</div>
                             </Field>
                             <Field label="Renewal status" htmlFor="tRenewal">
                                 <select id="tRenewal" className={INPUT} value={form.renewalStatus} onChange={e => setField('renewalStatus', e.target.value)}>
@@ -833,7 +803,8 @@ const TypeTestRegister = () => {
                             <Field label="Next action" htmlFor="tNextAction"><input id="tNextAction" className={INPUT} value={form.nextAction} onChange={e => setField('nextAction', e.target.value)} placeholder="e.g. Contact laboratory" /></Field>
                             <Field label="Next action due date"><DateInput type="date" className={INPUT} value={form.nextActionDate} onChange={e => setField('nextActionDate', e.target.value)} /></Field>
                             <Field label="Remarks" htmlFor="tNotes" full><textarea id="tNotes" rows="2" className={INPUT} value={form.remarks} onChange={e => setField('remarks', e.target.value)} placeholder="Notes and follow-up details" /></Field>
-                            <Field label="Certificate document (PDF)" htmlFor="tFile" full><FileField id="tFile" value={form.documentUrl} onChange={url => setField('documentUrl', url)} /></Field>
+                            <Field label="01. Test Start Acknowledgement Receipt" htmlFor="tAckFile" full><FileField id="tAckFile" noun="receipt" value={form.ackDocumentUrl} onChange={url => setField('ackDocumentUrl', url)} /></Field>
+                            <Field label="Certificate document (PDF or other file)" htmlFor="tFile" full><FileField id="tFile" value={form.documentUrl} onChange={url => setField('documentUrl', url)} /></Field>
                         </div>
                     </form>
                 </div>
@@ -866,8 +837,8 @@ const TypeTestRegister = () => {
                                                 <Detail label="Certificate number">{c.certificateNo}</Detail>
                                                 <Detail label="Certificate issue date">{c.issueDate && fmt(c.issueDate)}</Detail>
                                                 <Detail label="Valid until">{c.validUntil && fmt(c.validUntil)}</Detail>
-                                                <Detail label="Renewal owner">{r.ownerId?.name}</Detail>
-                                                <Detail label="Backup owner">{r.backupOwnerId?.name}</Detail>
+                                                <Detail label="Test conducted by">{r.ownerId?.name}</Detail>
+                                                <Detail label="Email ID">{emailOf(r)}</Detail>
                                                 <Detail label="Renewal status">{r.renewalState}</Detail>
                                                 <Detail label="Next action">{r.nextAction ? `${r.nextAction}${r.nextActionDate ? ` (${fmt(r.nextActionDate)})` : ''}` : ''}</Detail>
                                                 <Detail label="Certificate document">
@@ -929,7 +900,7 @@ const TypeTestRegister = () => {
                         </Detail>
                         <Detail label="Certificate number">{c.certificateNo || 'None'}</Detail>
                         <Detail label="Valid until">{c.validUntil ? `${fmt(c.validUntil)} (${expiryNote(renewalRecord)})` : ''}</Detail>
-                        <Detail label="Owner / backup">{`${renewalRecord.ownerId?.name || '—'} / ${renewalRecord.backupOwnerId?.name || '—'}`}</Detail>
+                        <Detail label="Test conducted by">{renewalRecord.ownerId?.name}{emailOf(renewalRecord) && <span className={`${muted} block`}>{emailOf(renewalRecord)}</span>}</Detail>
                         <Detail label="Next action">{renewalRecord.nextAction ? `${renewalRecord.nextAction}${renewalRecord.nextActionDate ? ` (${fmt(renewalRecord.nextActionDate)})` : ''}` : ''}</Detail>
                     </div>
                 </div>
@@ -1114,7 +1085,7 @@ const TypeTestRegister = () => {
                                                 <table className="w-full min-w-[600px] border-collapse">
                                                     {/* Fits the half-width panel: certificate and validity share a column, as do
                                                         the two statuses, so the product name keeps room for two lines. */}
-                                                    <thead><tr><th className={TH}>Product / Model</th><th className={TH}>Certificate</th><th className={TH}>Owner</th><th className={TH}>Status</th><th className={TH}></th></tr></thead>
+                                                    <thead><tr><th className={TH}>Category / Sub Category / Product</th><th className={TH}>Certificate</th><th className={TH}>Test conducted by</th><th className={TH}>Status</th><th className={TH}></th></tr></thead>
                                                     <tbody>
                                                         {dashRows.length ? dashRows.map(r => (
                                                             <tr key={r._id}>
@@ -1172,7 +1143,7 @@ const TypeTestRegister = () => {
                                     {headingRow('Type Test Records', 'Maintain testing status, test results and certificates')}
                                     <div className={PANEL}>
                                         <div className="flex flex-wrap gap-2.5 mb-4">
-                                            <input value={testSearch} onChange={e => setTestSearch(e.target.value)} placeholder="Search product, model, test or certificate..." className={`${INPUT} flex-1 min-w-[160px]`} />
+                                            <input value={testSearch} onChange={e => setTestSearch(e.target.value)} placeholder="Search category, sub category, product, test or certificate..." className={`${INPUT} flex-1 min-w-[160px]`} />
                                             <select value={testStatus} onChange={e => setTestStatus(e.target.value)} className={`${INPUT} flex-1 min-w-[160px]`}>
                                                 <option value="">All statuses</option>
                                                 {TEST_STATUSES.map(s => <option key={s}>{s}</option>)}
@@ -1185,12 +1156,13 @@ const TypeTestRegister = () => {
                                         </div>
                                         <div className="overflow-x-auto">
                                             <table className="w-full min-w-[720px] border-collapse">
-                                                <thead><tr><th className={TH}>Product / Model</th><th className={TH}>Test / Standard</th><th className={TH}>Test status</th><th className={TH}>Certificate</th><th className={TH}>Valid until</th><th className={TH}>Owner</th><th className={TH}>Actions</th></tr></thead>
+                                                <thead><tr><th className={TH}>Category / Sub Category / Product</th><th className={TH}>Test / Standard</th><th className={TH}>Test status</th><th className={TH}>Certificate</th><th className={TH}>Valid until</th><th className={TH}>Test conducted by</th><th className={TH}>Actions</th></tr></thead>
                                                 <tbody>
                                                     {testList.length ? testList.map(r => (
                                                         <tr key={r._id}>
                                                             <ProductCell r={r} sub={`${r.productId?.productCode || ''} / ${r.modelName || '—'}`} />
-                                                            <td className={TD}>{r.testName}<br /><span className={muted}>{r.testStandard || 'No standard'}</span></td>
+                                                            <td className={TD}>{r.testName}<br /><span className={muted}>{r.testStandard || 'No standard'}</span>
+                                                                {r.ackDocumentUrl && <><br /><a href={resolveImageUrl(r.ackDocumentUrl)} target="_blank" rel="noopener noreferrer" className="text-teal-700 font-bold hover:underline">View start acknowledgement</a></>}</td>
                                                             <td className={TDN}><Badge value={r.displayStatus} /></td>
                                                             <td className={TD}>
                                                                 {r.currentCertificate?.certificateNo || '—'}<br />
@@ -1199,7 +1171,7 @@ const TypeTestRegister = () => {
                                                                     : <span className={muted}>No document</span>}
                                                             </td>
                                                             <td className={TDN}>{fmt(r.currentCertificate?.validUntil)}</td>
-                                                            <td className={TDN}>{r.ownerId?.name || '—'}<br /><span className={muted}>Backup: {r.backupOwnerId?.name || '—'}</span></td>
+                                                            <td className={TDN}>{r.ownerId?.name || '—'}<br /><span className={muted}>Email ID: {emailOf(r) || '—'}</span></td>
                                                             <td className={TD}>
                                                                 <div className="flex flex-nowrap gap-1.5">
                                                                     {canModify && <button className={SMALL} onClick={() => openTestPage(r)}>Edit</button>}
@@ -1227,21 +1199,24 @@ const TypeTestRegister = () => {
                                         Products are created in Product Master. Use "Add test" to record a type test against an existing product and model.
                                     </div>
                                     <div className={PANEL}>
-                                        <div className="flex flex-wrap gap-2.5 mb-4">
-                                            <input value={productSearch} onChange={e => setProductSearch(e.target.value)} placeholder="Search product code, name or model..." className={`${INPUT} flex-1 min-w-[160px]`} />
-                                            <select value={productStatus} onChange={e => setProductStatus(e.target.value)} className={`${INPUT} flex-1 min-w-[160px]`}>
-                                                <option value="">All products</option>
-                                                <option value="Active">Active</option>
-                                                <option value="Inactive">Inactive</option>
-                                            </select>
+                                        <div className="flex items-center gap-2 mb-4 pb-2 overflow-x-auto">
+                                            <input value={productSearch} onChange={e => setProductSearch(e.target.value)} placeholder="Search all product details..." className={`${INPUT} flex-[1.35_0_175px] min-w-[175px]`} />
+                                            {PRODUCT_FILTERS.map(([key, all]) => (
+                                                <select key={key} aria-label={all} value={productFilters[key]} onChange={e => setProductFilters(prev => ({ ...prev, [key]: e.target.value }))} className={`${INPUT} flex-[1_0_125px] min-w-[125px] w-auto`}>
+                                                    <option value="">{all}</option>
+                                                    {productFilterOptions(key).map(v => <option key={v} value={v}>{v}</option>)}
+                                                </select>
+                                            ))}
                                         </div>
                                         <div className="overflow-x-auto">
                                             <table className="w-full min-w-[720px] border-collapse">
-                                                <thead><tr><th className={TH}>Product code</th><th className={TH}>Product name</th><th className={TH}>Model</th><th className={TH}>Type tests</th><th className={TH}>Owner</th><th className={TH}>Status</th><th className={TH}>Actions</th></tr></thead>
+                                                <thead><tr><th className={TH}>Product code</th><th className={TH}>Product category</th><th className={TH}>Sub category</th><th className={TH}>Product name</th><th className={TH}>Model</th><th className={TH}>Type tests</th><th className={TH}>Test conducted by</th><th className={TH}>Status</th><th className={TH}>Actions</th></tr></thead>
                                                 <tbody>
                                                     {productList.length ? productList.map(g => (
                                                         <tr key={g.key}>
                                                             <td className={TDN}>{g.product.productCode || '—'}</td>
+                                                            <td className={TD}>{categoryText(g.product) || '—'}</td>
+                                                            <td className={TD}>{subCategoryText(g.product) || '—'}</td>
                                                             <td className={TD}><Tooltip content={<Mgr4Tip value={mgr4Text(g.product)} />}><b className="cursor-help">{g.product.productName || 'Unknown product'}</b></Tooltip></td>
                                                             <td className={TDN}>{g.modelName || '—'}</td>
                                                             <td className={TD}>{g.records.map(r => r.testName).join(', ')}</td>
@@ -1252,7 +1227,7 @@ const TypeTestRegister = () => {
                                                                     {canCreate && (
                                                                         <button
                                                                             className={SMALL}
-                                                                            onClick={() => openTestPage(null, { productId: g.product._id, productCode: g.product.productCode || '', productName: g.product.productName || '', productMgr4: mgr4Text(g.product), modelName: g.modelName })}
+                                                                            onClick={() => openTestPage(null, { ...productFields(g.product), modelName: g.modelName })}
                                                                         >Add test</button>
                                                                     )}
                                                                     {canModify && (
@@ -1263,7 +1238,7 @@ const TypeTestRegister = () => {
                                                                 </div>
                                                             </td>
                                                         </tr>
-                                                    )) : <Empty cols={7}>No products found.</Empty>}
+                                                    )) : <Empty cols={9}>No products found.</Empty>}
                                                 </tbody>
                                             </table>
                                         </div>
@@ -1288,7 +1263,7 @@ const TypeTestRegister = () => {
                                                 <tbody>
                                                     {(() => {
                                                         const q = pendingSearch.toLowerCase();
-                                                        const rows = pending.filter(item => [item.product.productCode, item.product.productName].join(' ').toLowerCase().includes(q));
+                                                        const rows = pending.filter(item => [item.product.productCode, categoryText(item.product), subCategoryText(item.product), item.product.productName].join(' ').toLowerCase().includes(q));
                                                         if (!rows.length) return <Empty cols={6}>{pending.length ? 'No matching products.' : 'No pending products. Every applicable product has been tested.'}</Empty>;
                                                         return rows.map(item => (
                                                             <tr key={item.product._id}>
@@ -1301,7 +1276,7 @@ const TypeTestRegister = () => {
                                                                     {canCreate && (
                                                                         <button
                                                                             className={SMALL}
-                                                                            onClick={() => openTestPage(null, { productId: item.product._id, productCode: item.product.productCode || '', productName: item.product.productName || '', productMgr4: mgr4Text(item.product) })}
+                                                                            onClick={() => openTestPage(null, productFields(item.product))}
                                                                         >Add test</button>
                                                                     )}
                                                                 </td>
@@ -1319,11 +1294,11 @@ const TypeTestRegister = () => {
                                 <section>
                                     {headingRow('Renewal Worklist', 'Track upcoming, in-progress and overdue certificate renewals')}
                                     <div className={`${NOTICE} mb-4`}><MdInfoOutline size={18} className="flex-shrink-0 mt-0.5" />
-                                        Reminder dates are calculated from the certificate expiry date. The owner and backup receive a portal notification at each reminder milestone.
+                                        Reminder dates are calculated from the certificate expiry date. The person who conducted the test receives a portal notification at each reminder milestone, as does the backup owner of an older record.
                                     </div>
                                     <div className={PANEL}>
                                         <div className="flex flex-wrap gap-2.5 mb-4">
-                                            <input value={renewalSearch} onChange={e => setRenewalSearch(e.target.value)} placeholder="Search product, model or owner..." className={`${INPUT} flex-1 min-w-[160px]`} />
+                                            <input value={renewalSearch} onChange={e => setRenewalSearch(e.target.value)} placeholder="Search category, sub category, product, model or test conducted by..." className={`${INPUT} flex-1 min-w-[160px]`} />
                                             <select value={renewalFilter} onChange={e => setRenewalFilter(e.target.value)} className={`${INPUT} flex-1 min-w-[160px]`}>
                                                 <option value="">All renewal states</option>
                                                 {RENEWAL_STATUSES.map(s => <option key={s}>{s}</option>)}
@@ -1331,7 +1306,7 @@ const TypeTestRegister = () => {
                                         </div>
                                         <div className="overflow-x-auto">
                                             <table className="w-full min-w-[900px] border-collapse">
-                                                <thead><tr><th className={TH}>Product / Model</th><th className={TH}>Certificate</th><th className={TH}>Expiry</th><th className={TH}>Next reminder</th><th className={TH}>Owner / Backup</th><th className={TH}>Renewal status</th><th className={TH}>Next action / due date</th><th className={TH}>Update</th></tr></thead>
+                                                <thead><tr><th className={TH}>Category / Sub Category / Product</th><th className={TH}>Certificate</th><th className={TH}>Expiry</th><th className={TH}>Next reminder</th><th className={TH}>Test conducted by / Email ID</th><th className={TH}>Renewal status</th><th className={TH}>Next action / due date</th><th className={TH}>Update</th></tr></thead>
                                                 <tbody>
                                                     {renewalList.length ? renewalList.map(r => (
                                                         <tr key={r._id}>
@@ -1339,7 +1314,7 @@ const TypeTestRegister = () => {
                                                             <td className={TDN}>{r.currentCertificate?.certificateNo || '—'}</td>
                                                             <td className={TDN}>{fmt(r.currentCertificate?.validUntil)}<br /><span className={muted}>{expiryNote(r)}</span></td>
                                                             <td className={TD}>{nextReminderText(r)}</td>
-                                                            <td className={TDN}>{r.ownerId?.name || '—'}<br /><span className={muted}>Backup: {r.backupOwnerId?.name || '—'}</span></td>
+                                                            <td className={TDN}>{r.ownerId?.name || '—'}<br /><span className={muted}>Email ID: {emailOf(r) || '—'}</span></td>
                                                             <td className={TDN}><Badge value={r.renewalState} /></td>
                                                             <td className={TD}>{r.nextAction || 'No action set'}<br /><span className={muted}>{fmt(r.nextActionDate)}</span></td>
                                                             <td className={TD}>{canModify && <button className={SMALL} onClick={() => openRenewalPage(r)}>Update</button>}</td>
@@ -1354,6 +1329,17 @@ const TypeTestRegister = () => {
                         </>
                     )}
                 </div>
+            {/* In <body>, above the page footer, which would otherwise take its clicks. */}
+            {minimized && createPortal(
+                <div className="fixed bottom-4 right-4 z-50 flex items-center gap-2 max-w-[calc(100vw-2rem)] rounded-2xl border border-slate-200 bg-white pl-4 pr-2 py-2 shadow-2xl">
+                    <span className="min-w-0 truncate text-sm font-black text-slate-800">
+                        {editingId ? 'Edit' : 'New'} Type Test Record{form.testName ? ` · ${form.testName}` : ''}
+                    </span>
+                    <button type="button" onClick={restoreForm} title="Restore" aria-label="Restore the form" className="shrink-0 p-2 rounded-lg text-teal-700 hover:bg-teal-50"><MdOpenInFull size={18} /></button>
+                    <button type="button" onClick={() => { if (window.confirm('Close this form? What was entered in it is lost.')) setMinimized(false); }} title="Close" aria-label="Close the form" className="shrink-0 p-2 rounded-lg text-slate-500 hover:bg-slate-100"><MdClose size={18} /></button>
+                </div>,
+                document.body
+            )}
 
         </div>
     );

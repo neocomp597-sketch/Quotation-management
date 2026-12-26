@@ -1548,11 +1548,12 @@ const CSMTickets = () => {
             toast.error('Priority is required');
             return;
         }
-        if (!formData.pincode || !formData.pincode.trim()) {
+        const typedPincode = String(formData.pincode || '').trim();
+        if (!typedPincode && !formData.pincodeOptional) {
             toast.error('Pincode is required');
             return;
         }
-        if (!isValidPincode(formData.pincode)) {
+        if (typedPincode && !isValidPincode(typedPincode)) {
             toast.error('Pincode must be exactly 6 numeric digits');
             return;
         }
@@ -1897,7 +1898,8 @@ const CSMTickets = () => {
 
     // New Ticket: an empty standard form; with a serial number (Own Assets' Raise ticket) it is
     // looked up at once, filling the customer and product as choosing it in the form does.
-    const openNewTicket = (serialNumber = '') => {
+    // `pincodeOptional`: raised from Serial No Transfer, where the pincode may be left empty (client, 2026-12-26).
+    const openNewTicket = (serialNumber = '', { pincodeOptional = false } = {}) => {
         setAssetInfoOpen(false);
         setTicketDetailsOpen(false);
         const lowPriority = priorities.find(p => p.name?.toLowerCase() === 'low');
@@ -1925,7 +1927,8 @@ const CSMTickets = () => {
             issueTitle: '',
             description: '',
             source: 'Web Portal',
-            serialNumber
+            serialNumber,
+            pincodeOptional
         };
         setFormData(form);
         latestFormRef.current = form;
@@ -1938,14 +1941,16 @@ const CSMTickets = () => {
         if (serialNumber) handleSerialNoLookup(serialNumber, null, true);
     };
 
-    // /csm/tickets?raiseFor=<serial> (Own Assets' Raise ticket) opens New Ticket for that serial once.
+    // /csm/tickets?raiseFor=<serial> (Raise ticket in Own Assets, and in Serial No Transfer with
+    // &from=serial-transfer) opens New Ticket for that serial once.
     const raiseFor = searchParams.get('raiseFor') || '';
     useEffect(() => {
         if (!raiseFor) return;
         const next = new URLSearchParams(searchParams);
         next.delete('raiseFor');
+        next.delete('from');
         setSearchParams(next, { replace: true });
-        if (canCreate) openNewTicket(raiseFor);
+        if (canCreate) openNewTicket(raiseFor, { pincodeOptional: searchParams.get('from') === 'serial-transfer' });
         else toast.error('You do not have permission to raise tickets.');
         // Runs for the serial in the URL only; the form functions are recreated on every render.
         // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -3556,10 +3561,10 @@ const CSMTickets = () => {
                             </select>
                         </div>
                         <div>
-                            <label className="block text-[10px] font-black text-slate-400 uppercase tracking-widest mb-1">Pincode *</label>
+                            <label className="block text-[10px] font-black text-slate-400 uppercase tracking-widest mb-1">Pincode{formData.pincodeOptional ? '' : ' *'}</label>
                             <input
                                 type="text"
-                                required
+                                required={!formData.pincodeOptional}
                                 maxLength={6}
                                 value={formData.pincode || ''}
                                 onChange={(e) => setFormData({ ...formData, pincode: e.target.value.replace(/\D/g, '').slice(0, 6) })}

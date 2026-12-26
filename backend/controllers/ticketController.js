@@ -235,11 +235,13 @@ exports.createTicket = async (req, res) => {
         const discomError = await applyDiscomFields(ticketBody, companyId);
         if (discomError) return res.status(400).json({ message: discomError });
 
-        // Validate pincode is present and not empty
-        if (!ticketBody.pincode || !String(ticketBody.pincode).trim()) {
+        // The pincode is mandatory, except on a ticket raised from Serial No Transfer (client, 2026-12-26).
+        const cleanPincode = String(ticketBody.pincode || '').trim();
+        const pincodeOptional = ticketBody.pincodeOptional === true;
+        delete ticketBody.pincodeOptional;
+        if (!cleanPincode && !pincodeOptional) {
             return res.status(400).json({ message: 'Pincode is a mandatory field' });
         }
-        const cleanPincode = String(ticketBody.pincode).trim();
 
         // Branch: the one picked on the form (checked against the user's branch access), else
         // the active branch. Every new ticket belongs to one branch.
