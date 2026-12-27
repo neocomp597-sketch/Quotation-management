@@ -7,6 +7,7 @@ import { toast } from 'react-toastify';
 import { MdExpandLess, MdExpandMore, MdAdd, MdSearch, MdFilterList, MdArrowForward, MdEdit, MdDelete, MdPublish, MdFileDownload, MdInfoOutline, MdPhotoCamera, MdCloudUpload, MdPeople, MdAccountTree, MdCorporateFare, MdPrint, MdVisibility, MdArrowUpward, MdArrowDownward, MdUnfoldMore } from 'react-icons/md';
 import PaginationControls from '../components/PaginationControls';
 import PortalDropdown from '../components/PortalDropdown';
+import TicketAssigneePicker from '../components/TicketAssigneePicker';
 import Modal from '../components/Modal';
 import SearchableSelect from '../components/SearchableSelect';
 import CheckboxDropdown from '../components/CheckboxDropdown';
@@ -1099,6 +1100,39 @@ const CSMTickets = () => {
     // The server changes a ticket only from its own branch (or one with no branch), so the list's
     // priority picker is offered on those rows; other branches' rows are changed after switching.
     const inActiveBranch = (ticket) => !ticket?.branchId?._id || String(ticket.branchId._id) === String(activeBranchId);
+
+    // Assigned To picks who does the ticket (client, 2026-12-27), as Assign case does on its details,
+    // also for a ticket of another branch the user works in: the request is then sent for that branch.
+    const canAssignTicket = (ticket) => canModifyTickets
+        && !['Closed', 'Cancelled'].includes(ticket.status)
+        && (inActiveBranch(ticket) || ticketBranchOptions.branches.some((b) => String(b._id) === String(ticket.branchId._id)));
+    const requestBranch = (ticket) => (inActiveBranch(ticket) ? {} : { branchId: ticket.branchId._id });
+    const loadEngineersOf = async (ticket) => {
+        try {
+            const { data } = await csmService.getEngineers(undefined, requestBranch(ticket));
+            return Array.isArray(data) ? data : [];
+        } catch (error) {
+            toast.error(error.response?.data?.message || 'Could not load the employees');
+            return null;
+        }
+    };
+    const assignFromList = async (ticket, engineer) => {
+        try {
+            const { data } = await csmService.assignTicket(ticket._id, {
+                // The server clears a service team that is not sent.
+                assignedTeamId: ticket.assignedTeamId?._id || null,
+                assignedEngineerId: engineer._id,
+                assignedEngineerIds: [engineer._id]
+            }, requestBranch(ticket));
+            const assigned = { _id: engineer._id, name: engineer.name, email: engineer.email, mobile: engineer.mobile };
+            setTickets(prev => prev.map(row => (row._id === ticket._id
+                ? { ...row, assignedEngineerId: assigned, assignedEngineerIds: [assigned], status: data?.status || row.status }
+                : row)));
+            toast.success(`${ticket.ticketNo} assigned to ${engineer.name}`);
+        } catch (error) {
+            toast.error(error.response?.data?.message || 'Could not assign the ticket');
+        }
+    };
 
     // A ticket opens only in its own branch: from the Analytics view of other branches, switch to it first.
     const openTicket = async (ticket) => {
@@ -3104,7 +3138,16 @@ const CSMTickets = () => {
                                                 <TicketPriorityBadge ticket={t} priorities={priorities} editable={canModifyTickets && inActiveBranch(t)} onChange={changeTicketPriority}
                                                     className="inline-block px-2 py-0.5 rounded-full text-xs font-bold text-white" />
                                             </MobileField>
-                                            <MobileField label="Assigned To">{ticketAssignees(t).join(', ') || 'Unassigned'}</MobileField>
+                                            <MobileField label="Assigned To">
+                                                <TicketAssigneePicker
+                                                    ticketNo={t.ticketNo}
+                                                    names={ticketAssignees(t)}
+                                                    currentId={t.assignedEngineerId?._id}
+                                                    editable={canAssignTicket(t)}
+                                                    loadEngineers={() => loadEngineersOf(t)}
+                                                    onAssign={(engineer) => assignFromList(t, engineer)}
+                                                />
+                                            </MobileField>
                                             <MobileField label="Created By">{t.createdBy?.name || '-'}</MobileField>
                                             <MobileField label="Product Name">{productName}</MobileField>
                                             <MobileField label="Product Sr. No.">{productSrNo}</MobileField>
@@ -3202,8 +3245,15 @@ const CSMTickets = () => {
                                                         className="px-2 py-1 rounded-full text-xs font-bold text-white shadow-sm" />
                                                 </td>
                                                 <td className="px-2.5 py-3">
-                                                    <div className="min-w-[6rem] max-w-[10rem] break-words leading-snug">
-                                                        {assignees.length ? assignees.join(', ') : <span className="text-slate-400">Unassigned</span>}
+                                                    <div className="min-w-[7.5rem] max-w-[10rem] break-words leading-snug">
+                                                        <TicketAssigneePicker
+                                                            ticketNo={t.ticketNo}
+                                                            names={assignees}
+                                                            currentId={t.assignedEngineerId?._id}
+                                                            editable={canAssignTicket(t)}
+                                                            loadEngineers={() => loadEngineersOf(t)}
+                                                            onAssign={(engineer) => assignFromList(t, engineer)}
+                                                        />
                                                     </div>
                                                 </td>
                                                 <td className="px-2.5 py-3">
