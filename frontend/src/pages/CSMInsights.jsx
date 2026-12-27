@@ -8,7 +8,7 @@ import { csmService } from '../services/api';
 import { useTheme } from '../context/ThemeContext';
 import InsightsFilterSheet from '../components/csm/insights/InsightsFilterSheet';
 import {
-    Card, KpiCard, DonutChart, MeterList, TrendCard, ColumnChart, BranchBars, SlaPanel, EngineerBoard, AttentionList,
+    Card, CollapsibleCard, KpiCard, DonutChart, MeterList, TrendCard, ColumnChart, BranchBars, SlaPanel, EngineerBoard, AttentionList,
 } from '../components/csm/insights/InsightsCharts';
 import {
     chartColors, OPEN_STATUSES, STATUS_GROUP_STATUSES, NONE, PRESETS, LIST_FILTERS, EMPTY_FILTERS,
@@ -365,54 +365,54 @@ const CSMInsights = () => {
                             />
                         </Card>
 
-                        <Card title="Product group (MGR 1)" subtitle="From the ticket's product.">
+                        <CollapsibleCard title="Product group (MGR 1)" subtitle="From the ticket's product.">
                             <MeterList
                                 rows={data.mgr1}
                                 color={colors.bar}
                                 onSelect={(row) => toggleIn('mgr1Ids', row.id)}
                                 isSelected={(row) => filters.mgr1Ids.includes(row.id)}
                             />
-                        </Card>
+                        </CollapsibleCard>
 
-                        <Card title="Complaint type">
+                        <CollapsibleCard title="Complaint type">
                             <MeterList
                                 rows={data.complaintType}
                                 color={colors.bar}
                                 onSelect={(row) => toggleIn('complaintTypes', row.id)}
                                 isSelected={(row) => filters.complaintTypes.includes(row.id)}
                             />
-                        </Card>
+                        </CollapsibleCard>
 
-                        <Card title="Source" subtitle="How the ticket came in.">
+                        <CollapsibleCard title="Source" subtitle="How the ticket came in.">
                             <MeterList
                                 rows={data.source}
                                 color={colors.bar}
                                 onSelect={(row) => toggleIn('sources', row.id)}
                                 isSelected={(row) => filters.sources.includes(row.id)}
                             />
-                        </Card>
+                        </CollapsibleCard>
 
-                        <Card title="Time to close" subtitle="From raised to resolved or closed.">
+                        <CollapsibleCard title="Time to close" subtitle="From raised to resolved or closed.">
                             <ColumnChart rows={data.resolutionTime} colors={colors} emptyText="No closed tickets." />
-                        </Card>
+                        </CollapsibleCard>
 
-                        <Card title="Top customers" subtitle="Most tickets raised.">
+                        <CollapsibleCard title="Top customers" subtitle="Most tickets raised.">
                             <MeterList rows={data.customers} color={colors.bar} subOf={(row) => (row.open ? `${fmtCount(row.open)} still open` : '')} limit={8} />
-                        </Card>
+                        </CollapsibleCard>
 
-                        <Card title="Customer rating" subtitle={k.ratedCount ? `Average ${k.avgRating}★ from ${fmtCount(k.ratedCount)} ratings.` : 'No feedback yet.'}>
+                        <CollapsibleCard title="Customer rating" subtitle={k.ratedCount ? `Average ${k.avgRating}★ from ${fmtCount(k.ratedCount)} ratings.` : 'No feedback yet.'}>
                             <MeterList rows={data.rating.map((row) => ({ ...row, id: null }))} color={colors.bar} emptyText="No feedback in this period." limit={5} />
-                        </Card>
+                        </CollapsibleCard>
 
                         {data.category.length > 1 && (
-                            <Card title="Category">
+                            <CollapsibleCard title="Category">
                                 <MeterList
                                     rows={data.category}
                                     color={colors.bar}
                                     onSelect={(row) => toggleIn('categories', row.id)}
                                     isSelected={(row) => filters.categories.includes(row.id)}
                                 />
-                            </Card>
+                            </CollapsibleCard>
                         )}
                     </div>
                 </div>
