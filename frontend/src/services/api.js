@@ -1088,7 +1088,10 @@ export const csmService = {
   updateTicket: (id, data) => api.put(`/csm/tickets/${id}`, data),
   getTicketBranchOptions: () => api.get('/csm/tickets/branch-options', { cache: false }),
   getTeamMembers: () => api.get("/csm/tickets/team-members", { cache: false }),
-  assignTicket: (id, data) => api.patch(`/csm/tickets/${id}/assign`, data),
+  // `branchId`: the ticket's branch, when it is not the working branch (checked by the server).
+  assignTicket: (id, data, { branchId } = {}) => api.patch(`/csm/tickets/${id}/assign`, data, branchId
+    ? { headers: { "x-active-branch": String(branchId) } }
+    : {}),
   updateTicketStatus: (id, status, isFirstCallResolved) => api.patch(`/csm/tickets/${id}/status`, { status, isFirstCallResolved }),
   getReportData: (params = {}) => api.get("/csm/reports", { params }),
   addComment: (id, data) => api.post(`/csm/tickets/${id}/comments`, data),
@@ -1207,7 +1210,10 @@ export const csmService = {
   deleteTeam: (id) => api.delete(`/csm/masters/teams/${id}`),
 
   // The engineers of the branch selected in the header; { allBranches: 'true' } lists everyone.
-  getEngineers: (params) => api.get("/csm/masters/engineers", { params }),
+  // `branchId` lists those of that branch instead, without changing the working branch.
+  getEngineers: (params, { branchId } = {}) => api.get("/csm/masters/engineers", branchId
+    ? { params, headers: { "x-active-branch": String(branchId) }, cache: false }
+    : { params }),
   createEngineer: (data) => api.post("/csm/masters/engineers", data),
   updateEngineer: (id, data) => api.put(`/csm/masters/engineers/${id}`, data),
   deleteEngineer: (id) => api.delete(`/csm/masters/engineers/${id}`),

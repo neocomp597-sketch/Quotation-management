@@ -39,13 +39,17 @@ const PortalDropdown = ({ isOpen, anchorRef, children }) => {
     const topPosition = coords.showAbove ? coords.top - 4 : coords.bottom + 4;
     const transform = coords.showAbove ? 'translateY(-100%)' : 'none';
 
+    // Kept inside the screen: narrower, and moved left, on a phone.
+    const width = Math.min(Math.max(coords.width, 360), window.innerWidth - 16);
+    const left = Math.max(8, Math.min(coords.left, window.scrollX + window.innerWidth - width - 8));
+
     return createPortal(
         <div 
             style={{ 
                 position: 'absolute', 
                 top: `${topPosition}px`, 
-                left: `${coords.left}px`, 
-                width: `${Math.max(coords.width, 360)}px`,
+                left: `${left}px`, 
+                width: `${width}px`,
                 transform: transform,
                 zIndex: 9999 
             }}
