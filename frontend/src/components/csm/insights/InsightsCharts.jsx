@@ -5,23 +5,49 @@ import {
 } from 'recharts';
 import {
     MdArrowUpward, MdArrowDownward, MdCheck, MdCheckCircle, MdSchedule, MdErrorOutline, MdWarningAmber,
-    MdChevronRight, MdTableRows, MdShowChart, MdInfoOutline,
+    MdChevronRight, MdExpandLess, MdExpandMore, MdTableRows, MdShowChart, MdInfoOutline,
 } from 'react-icons/md';
 import { fmtBucket, fmtCount, fmtHours, fmtPct, share } from './insightsKit';
 
 // ─── Building blocks ────────────────────────────────────────────────────────
+const CARD_CLASS = 'bg-white dark:bg-slate-800 rounded-2xl border border-slate-200/80 dark:border-slate-700/60 shadow-sm p-4 sm:p-5 min-w-0';
+
+const CardHeading = ({ title, subtitle }) => (
+    <div className="min-w-0">
+        <h2 className="text-[15px] font-bold text-slate-900 dark:text-slate-100 leading-tight">{title}</h2>
+        {subtitle && <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">{subtitle}</p>}
+    </div>
+);
+
 export const Card = ({ title, subtitle, action, className = '', children }) => (
-    <section className={`bg-white dark:bg-slate-800 rounded-2xl border border-slate-200/80 dark:border-slate-700/60 shadow-sm p-4 sm:p-5 min-w-0 ${className}`}>
+    <section className={`${CARD_CLASS} ${className}`}>
         <div className="flex items-start justify-between gap-3 mb-4">
-            <div className="min-w-0">
-                <h2 className="text-[15px] font-bold text-slate-900 dark:text-slate-100 leading-tight">{title}</h2>
-                {subtitle && <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">{subtitle}</p>}
-            </div>
+            <CardHeading title={title} subtitle={subtitle} />
             {action}
         </div>
         {children}
     </section>
 );
+
+/** A card that shows only its heading until it is tapped open. */
+export const CollapsibleCard = ({ title, subtitle, children }) => {
+    const [open, setOpen] = useState(false);
+    const Icon = open ? MdExpandLess : MdExpandMore;
+    return (
+        <section className={`${CARD_CLASS} self-start`}>
+            <button
+                type="button"
+                onClick={() => setOpen((value) => !value)}
+                aria-expanded={open}
+                className="w-full flex items-center justify-between gap-3 text-left rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500"
+            >
+                <CardHeading title={title} subtitle={subtitle} />
+                <Icon className="shrink-0 text-slate-400" size={22} aria-hidden="true" />
+            </button>
+            {open && <div className="mt-4">{children}</div>}
+        </section>
+    );
+};
 
 export const Empty = ({ children = 'No tickets for these filters.' }) => (
     <div className="flex flex-col items-center justify-center gap-2 text-center py-8 px-4">

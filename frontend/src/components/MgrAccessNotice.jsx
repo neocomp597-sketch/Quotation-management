@@ -9,10 +9,10 @@ const mgrLabel = (mgr) => (mgr.description && mgr.description !== mgr.code ? `${
  * see: `mgrAccess` is { mgr1: [{ code, description }], removed } as the server sends it, or null. With
  * `removed` (the values taken away from the user, in the same form) each level names those, or what is
  * left when that is shorter; without it, the values the user is limited to. `noun` names what is limited, e.g. "serial numbers"; `note` says what
- * is shown besides.
+ * is shown besides. Closed until the user expands it; the "no values" message always shows.
  */
 const MgrAccessNotice = ({ mgrAccess, noun, note }) => {
-    const [isExpanded, setIsExpanded] = useState(true);
+    const [isExpanded, setIsExpanded] = useState(false);
     if (!mgrAccess) return null;
     const { removed } = mgrAccess;
     const labels = (list) => (list || []).map(mgrLabel);
@@ -47,7 +47,7 @@ const MgrAccessNotice = ({ mgrAccess, noun, note }) => {
                     </button>
                 )}
             </div>
-            {isExpanded && (
+            {(isExpanded || !lines.length) && (
                 <div className="mt-2 pl-11">
                     <p className="break-words text-[11px] font-semibold text-primary-700 leading-relaxed">
                         {lines.length
