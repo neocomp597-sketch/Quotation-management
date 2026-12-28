@@ -1932,11 +1932,12 @@ const CSMTickets = () => {
 
     // New Ticket: an empty standard form; with a serial number (Own Assets' Raise ticket) it is
     // looked up at once, filling the customer and product as choosing it in the form does.
-    // `pincodeOptional`: raised from Serial No Transfer, where the pincode may be left empty (client, 2026-12-26).
+    // `pincodeOptional`: raised from Serial No Transfer, where the pincode may be left empty (client, 2026-12-26)
+    // and the priority starts at Medium (client, 2026-12-28).
     const openNewTicket = (serialNumber = '', { pincodeOptional = false } = {}) => {
         setAssetInfoOpen(false);
         setTicketDetailsOpen(false);
-        const lowPriority = priorities.find(p => p.name?.toLowerCase() === 'low');
+        const defaultPriority = priorities.find(p => p.name?.toLowerCase() === (pincodeOptional ? 'medium' : 'low'));
         const form = {
             customerId: '',
             contactId: '',
@@ -1945,7 +1946,7 @@ const CSMTickets = () => {
             contactDesignation: '',
             contactPhone: '',
             contactEmail: '',
-            priorityId: lowPriority ? lowPriority._id : '',
+            priorityId: defaultPriority ? defaultPriority._id : '',
             categoryId: '',
             typeId: '',
             productId: '',
@@ -1974,6 +1975,15 @@ const CSMTickets = () => {
         setPageView('standard');
         if (serialNumber) handleSerialNoLookup(serialNumber, null, true);
     };
+
+    // Coming from Serial No Transfer the form opens before the priorities are loaded: Medium is set
+    // once they are, unless a priority has been picked by then.
+    const fromSerialTransfer = Boolean(formData.pincodeOptional);
+    useEffect(() => {
+        if (!fromSerialTransfer) return;
+        const medium = priorities.find(p => p.name?.toLowerCase() === 'medium');
+        if (medium) setFormData(prev => (prev.pincodeOptional && !prev.priorityId ? { ...prev, priorityId: medium._id } : prev));
+    }, [fromSerialTransfer, priorities]);
 
     // /csm/tickets?raiseFor=<serial> (Raise ticket in Own Assets, and in Serial No Transfer with
     // &from=serial-transfer) opens New Ticket for that serial once.

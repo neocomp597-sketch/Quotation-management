@@ -710,8 +710,11 @@ const TypeTestRegister = () => {
     const withCurrent = (list, value, label) => (value && !list.some(o => o.value === value) ? [{ value, label }, ...list] : list);
     const editedProduct = editingId ? records.find(r => r._id === editingId)?.productId : null;
     const categoryOptions = withCurrent(options.categories.map(mgrOption), form.categoryId, categoryText(editedProduct) || 'Current category');
+    // The MGR3 values the category's products carry; every one when none does, so the list is never
+    // empty for a category without products yet (client, 2026-12-28).
+    const linkedSubCategories = options.subCategories.filter(m => m.categoryIds.includes(form.categoryId));
     const subCategoryOptions = withCurrent(
-        options.subCategories.filter(m => !form.categoryId || m.categoryIds.includes(form.categoryId)).map(mgrOption),
+        (linkedSubCategories.length ? linkedSubCategories : options.subCategories).map(mgrOption),
         form.subCategoryId, subCategoryText(editedProduct) || 'Current sub category'
     );
     const productOptions = withCurrent(
@@ -750,7 +753,7 @@ const TypeTestRegister = () => {
                             </Field>
                             <Field label="Sub category">
                                 <SearchableSelect options={subCategoryOptions} value={form.subCategoryId} onChange={chooseSubCategory} inputClass={SELECT_BUTTON} wrapText
-                                    placeholder="Select sub category" noResultsText={form.categoryId ? 'No product of this category has an MGR3 value.' : 'No matching MGR3 value.'} />
+                                    placeholder="Select sub category" noResultsText={options.state === 'loading' ? 'Loading sub categories...' : 'No matching MGR3 value.'} />
                             </Field>
                             <Field label="Product name *">
                                 <Tooltip content={form.productId ? <Mgr4Tip value={form.productMgr4} /> : null} className="block">

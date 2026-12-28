@@ -44,8 +44,26 @@ const ChipGroup = ({ items, selected, onToggle }) => (
     </div>
 );
 
-/** A searchable list with ticks for a long list of choices (engineers, MGR 1, complaint types). */
-const CheckList = ({ items, selected, onToggle, placeholder }) => {
+const TickRow = ({ checked, onClick, name, note, strong = false }) => (
+    <button
+        type="button"
+        onClick={onClick}
+        aria-pressed={checked}
+        className="w-full flex items-center gap-3 px-3 py-2.5 text-left hover:bg-slate-50 dark:hover:bg-slate-700/40"
+    >
+        <span className={`w-5 h-5 rounded-md border flex items-center justify-center shrink-0 ${checked ? 'bg-primary-600 border-primary-600 text-white' : 'border-slate-300 dark:border-slate-500'}`}>
+            {checked && <MdCheck size={14} aria-hidden="true" />}
+        </span>
+        <span className={`flex-1 min-w-0 text-[13px] text-slate-800 dark:text-slate-100 truncate ${strong ? 'font-bold' : ''}`}>{name}</span>
+        {note && <span className="text-[11px] text-slate-400 shrink-0">{note}</span>}
+    </button>
+);
+
+/**
+ * A searchable list with ticks for a long list of choices (engineers, MGR 1, complaint types). With
+ * `allLabel`, its first row stands for all of them: ticked while nothing else is, as no choice filters nothing.
+ */
+const CheckList = ({ items, selected, onToggle, placeholder, allLabel, onSelectAll }) => {
     const [search, setSearch] = useState('');
     const shown = useMemo(() => {
         const query = search.trim().toLowerCase();
@@ -66,25 +84,14 @@ const CheckList = ({ items, selected, onToggle, placeholder }) => {
                 </label>
             )}
             <ul className="max-h-60 overflow-y-auto rounded-xl border border-slate-200 dark:border-slate-700 divide-y divide-slate-100 dark:divide-slate-700/60">
-                {shown.map((item) => {
-                    const checked = selected.includes(item.id);
-                    return (
-                        <li key={item.id}>
-                            <button
-                                type="button"
-                                onClick={() => onToggle(item.id)}
-                                aria-pressed={checked}
-                                className="w-full flex items-center gap-3 px-3 py-2.5 text-left hover:bg-slate-50 dark:hover:bg-slate-700/40"
-                            >
-                                <span className={`w-5 h-5 rounded-md border flex items-center justify-center shrink-0 ${checked ? 'bg-primary-600 border-primary-600 text-white' : 'border-slate-300 dark:border-slate-500'}`}>
-                                    {checked && <MdCheck size={14} aria-hidden="true" />}
-                                </span>
-                                <span className="flex-1 min-w-0 text-[13px] text-slate-800 dark:text-slate-100 truncate">{item.name}</span>
-                                {item.note && <span className="text-[11px] text-slate-400 shrink-0">{item.note}</span>}
-                            </button>
-                        </li>
-                    );
-                })}
+                {allLabel && !search.trim() && (
+                    <li><TickRow checked={!selected.length} onClick={onSelectAll} name={allLabel} strong /></li>
+                )}
+                {shown.map((item) => (
+                    <li key={item.id}>
+                        <TickRow checked={selected.includes(item.id)} onClick={() => onToggle(item.id)} name={item.name} note={item.note} />
+                    </li>
+                ))}
                 {!shown.length && <li className="px-3 py-3 text-xs text-slate-500">Nothing matches “{search}”.</li>}
             </ul>
         </div>
@@ -142,11 +149,11 @@ const InsightsFilterSheet = ({ onClose, options, value, onApply }) => {
         ? 'From date cannot be later than To date.'
         : '';
     const changes = LIST_FILTERS.reduce((sum, key) => sum + draft[key].length, 0) + (draft.sla ? 1 : 0);
-    const listSection = (key, title, { many = false, placeholder } = {}) => (
+    const listSection = (key, title, { many = false, placeholder, allLabel } = {}) => (
         lists[key].length > (key === 'engineers' || key === 'complaintTypes' ? 1 : 0) && (
             <Section title={title} count={draft[key].length} onClear={clear(key)}>
                 {many
-                    ? <CheckList items={lists[key]} selected={draft[key]} onToggle={toggle(key)} placeholder={placeholder} />
+                    ? <CheckList items={lists[key]} selected={draft[key]} onToggle={toggle(key)} placeholder={placeholder} allLabel={allLabel} onSelectAll={clear(key)} />
                     : <ChipGroup items={lists[key]} selected={draft[key]} onToggle={toggle(key)} />}
             </Section>
         )
@@ -213,7 +220,7 @@ const InsightsFilterSheet = ({ onClose, options, value, onApply }) => {
                     </Section>
 
                     {listSection('priorities', 'Priority')}
-                    {listSection('branches', 'Branch', { many: lists.branches.length > 8, placeholder: 'Search branches' })}
+                    {listSection('branches', 'Branch', { many: true, placeholder: 'Search branches', allLabel: 'All branches' })}
                     {listSection('mgr1Ids', 'Product group (MGR 1)', { many: true, placeholder: 'Search MGR 1' })}
                     {listSection('complaintTypes', 'Complaint type', { many: lists.complaintTypes.length > 10, placeholder: 'Search complaint types' })}
                     {listSection('engineers', 'Engineer', { many: true, placeholder: 'Search engineers' })}
