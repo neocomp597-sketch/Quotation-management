@@ -888,8 +888,9 @@ exports.deleteEmployee = async (req, res) => {
         await Engineer.updateMany({ employeeId: req.params.id }, { status: 'Inactive' });
 
         // Their customer record stays (tickets, transfer history), but pickers must stop offering it now.
-        const { invalidateCustomerCaches } = require('../utils/cacheInvalidation');
-        invalidateCustomerCaches().catch(err => console.error('Cache invalidation error:', err));
+        const { invalidateCache, invalidateCustomerCaches } = require('../utils/cacheInvalidation');
+        Promise.all([invalidateCustomerCaches(), invalidateCache('salespersons:*')])
+            .catch(err => console.error('Cache invalidation error:', err));
 
         await writePayrollAudit(req, 'EMPLOYEE_DELETED', `Deleted employee profile for ${employee.name}`, req.params.id, 'EmployeeProfile');
         res.json({ message: 'Employee profile deleted successfully' });

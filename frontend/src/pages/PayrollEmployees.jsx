@@ -657,6 +657,8 @@ const PayrollEmployees = ({ isCreatePage, isEditPage }) => {
         try {
             await payrollService.deleteEmployee(id);
             toast.success('Employee profile deleted.');
+            // The people dropdowns of every module stop offering them now.
+            ['/users', '/salespersons', '/customers', '/csm', '/serial-transfers'].forEach((path) => invalidateApiCache(path));
             fetchEmployees();
         } catch (error) {
             console.error('Delete employee error', error);

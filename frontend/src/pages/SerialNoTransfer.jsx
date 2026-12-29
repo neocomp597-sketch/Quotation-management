@@ -4,6 +4,7 @@ import { MdSearch, MdSwapHoriz, MdVisibility, MdArrowBack, MdPersonAdd, MdHistor
 import { toast } from 'react-toastify';
 import { serialTransferService, customerService, csmService, mgrService } from '../services/api';
 import AssetActivityLog from '../components/AssetActivityLog';
+import SerialTickets from '../components/SerialTickets';
 import MgrAccessNotice from '../components/MgrAccessNotice';
 import PaginationControls from '../components/PaginationControls';
 import Modal from '../components/Modal';
@@ -1655,6 +1656,8 @@ export const SerialNoDetails = ({ transfer = false }) => {
                         open={activityOpen}
                         onToggle={() => setActivityOpen(!activityOpen)}
                     />
+
+                    <SerialTickets assetId={assetId} />
                 </>
             )}
         </div>

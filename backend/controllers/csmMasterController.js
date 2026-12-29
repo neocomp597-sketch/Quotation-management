@@ -1017,6 +1017,11 @@ exports.engineers = {
                 const EmployeeProfile = require('../models/EmployeeProfile');
                 const branchEmployees = await EmployeeProfile.find({ companyId }).select('_id').lean();
                 query.$or = [{ employeeId: { $in: branchEmployees.map(e => e._id) } }, { employeeId: null }];
+            } else {
+                // Everyone, but not the engineers whose employee record was deleted.
+                const EmployeeProfile = require('../models/EmployeeProfile');
+                const employeeIds = await EmployeeProfile.find({ companyId }).setOptions({ bypassBranch: true }).distinct('_id');
+                query.$or = [{ employeeId: { $in: employeeIds } }, { employeeId: null }];
             }
 
             const docs = await Engineer.find(query)

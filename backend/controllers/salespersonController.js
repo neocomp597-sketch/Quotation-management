@@ -1,5 +1,6 @@
 const Salesperson = require('../models/Salesperson');
 const User = require('../models/User');
+const { deletedEmployeeCheck } = require('../utils/deletedEmployees');
 const { getCachedJson, makeCacheKey, setCachedJson } = require('../utils/apiCache');
 const { invalidateViaQueueOrNow } = require('../queues/cacheInvalidationQueue');
 
@@ -34,7 +35,7 @@ const getAllSalespersons = async (req, res) => {
             userFilter.companyId = req.user.companyId;
         }
         const users = await User.find(userFilter)
-            .select('_id name email mobile role status isActive createdAt updatedAt')
+            .select('_id name email mobile role status isActive employeeProfileId createdAt updatedAt')
             .sort({ name: 1 })
             .lean();
 
@@ -59,7 +60,10 @@ const getAllSalespersons = async (req, res) => {
             };
         });
 
+        // A deleted employee's login is not offered as a salesperson.
+        const isDeletedEmployee = await deletedEmployeeCheck(req.user?.companyId);
         for (const user of users) {
+            if (isDeletedEmployee(user)) continue;
             const hasEmail = user.email && salespersonEmails.has(user.email.toLowerCase());
             const hasName = user.name && salespersonNames.has(user.name.toLowerCase());
             if (!hasEmail && !hasName) {

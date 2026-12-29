@@ -15,6 +15,7 @@ import ComplaintBOMPanel from '../components/bom/ComplaintBOMPanel';
 import { useSubmitGuard } from '../hooks/useSubmitGuard';
 import usePermission from '../hooks/usePermission';
 import { isValidMobile, isValidPincode, sanitizePhoneNumber } from '../utils/validation';
+import { findProductOf, mergeById, productLabel, productText } from '../utils/productLabel';
 import DateInput from '../components/DateInput';
 import ImportWizard from '../components/import/ImportWizard';
 import AssetEntryDetails from '../components/AssetEntryDetails';
@@ -197,6 +198,21 @@ const SiteNameField = ({ value, onChange, labelClass }) => (
     </div>
 );
 
+// Category, after Site Name (client, 2026-12-29): selected by the Details of Complaint
+// (backend config/complaintCategories.js), and can be changed.
+const COMPLAINT_CATEGORIES = ['Site', 'Vendor', 'Manufacturing', 'Logistics', 'Design'];
+const ComplaintCategoryField = ({ value, onChange, labelClass }) => (
+    <div>
+        <label className={labelClass}>Category</label>
+        <SearchableSelect
+            options={COMPLAINT_CATEGORIES.map((name) => ({ value: name, label: name, id: name }))}
+            value={value || ''}
+            onChange={onChange}
+            placeholder="Select Category"
+        />
+    </div>
+);
+
 // Type of Complaint and, for the chosen type, its Details of Complaint (CSM Config > Complaint Types).
 const ComplaintFields = ({ types, typeId, detail, onChange, labelClass, firstClassName = '' }) => {
     const activeTypes = types.filter((type) => type.status !== 'Inactive');
@@ -208,7 +224,7 @@ const ComplaintFields = ({ types, typeId, detail, onChange, labelClass, firstCla
                 <SearchableSelect
                     options={activeTypes.map((type) => ({ value: type._id, label: type.name, id: type._id }))}
                     value={typeId || ''}
-                    onChange={(value) => onChange({ complaintTypeId: value, complaintDetail: value === typeId ? detail : '' })}
+                    onChange={(value) => onChange(value === typeId ? { complaintTypeId: value } : { complaintTypeId: value, complaintDetail: '', complaintCategory: '' })}
                     placeholder="Select Type of Complaint"
                     noResultsText="No complaint types. Add them in CSM Config."
                     wrapText
@@ -219,7 +235,10 @@ const ComplaintFields = ({ types, typeId, detail, onChange, labelClass, firstCla
                 <SearchableSelect
                     options={(selectedType?.details || []).map((value) => ({ value, label: value, id: value }))}
                     value={detail || ''}
-                    onChange={(value) => onChange({ complaintDetail: value })}
+                    onChange={(value) => onChange({
+                        complaintDetail: value,
+                        complaintCategory: selectedType?.detailCategories?.[(selectedType.details || []).indexOf(value)] || ''
+                    })}
                     placeholder={typeId ? 'Select Details of Complaint' : 'Select Type of Complaint first'}
                     noResultsText={typeId ? 'No details listed for this type' : 'Select Type of Complaint first'}
                     wrapText
@@ -539,6 +558,7 @@ const CSMTickets = () => {
         type: 'Service',
         complaintTypeId: '',
         complaintDetail: '',
+        complaintCategory: '',
         discomId: '',
         circleId: '',
         divisionId: '',
@@ -618,6 +638,7 @@ const CSMTickets = () => {
         invoiceId: '',
         complaintTypeId: '',
         complaintDetail: '',
+        complaintCategory: '',
         discomId: '',
         circleId: '',
         divisionId: '',
@@ -644,6 +665,8 @@ const CSMTickets = () => {
     useEffect(() => {
         latestFormRef.current = formData;
     }, [formData]);
+    // The customer and product of the serial being looked up, before they are on the form
+    const serialOptionIdsRef = useRef([]);
     // True when a serial searched or chosen since has taken over the form from this asset
     const isStaleSummary = (assetId) => lookupInFlightRef.current || latestFormRef.current.assetId !== assetId;
     // False once the serial box has moved on from the serial a lookup was asked about
@@ -800,13 +823,13 @@ const CSMTickets = () => {
                 const pNameLow = (prodName || '').toLowerCase();
                 if (prodId) {
                     const match = products.find(p => String(p._id) === String(prodId));
-                    if (match) prodName = match.productName;
+                    if (match) prodName = prodName || productText(match);
                 }
                 if (!prodId && (pCodeLow || pNameLow)) {
-                    const match = products.find(p => (p.productCode || '').toLowerCase() === pCodeLow || (p.productName || '').toLowerCase() === pNameLow);
+                    const match = findProductOf(products, prodCode, prodName);
                     if (match) {
                         prodId = match._id;
-                        prodName = match.productName;
+                        prodName = productText(match);
                     } else {
                         const tempProdId = asset.productId?._id || (asset._id + '_prod');
                         const tempProdObj = {
@@ -1044,11 +1067,18 @@ const CSMTickets = () => {
                 return [];
             };
 
-            setCustomers(extractArray(customersRes));
+            // The form may already hold a serial's customer and product (Raise ticket opens it at
+            // once): they stay in the lists, which hold only the first ones.
+            const chosen = () => {
+                const { customerId, productId } = latestFormRef.current;
+                return new Set([customerId, productId, ...serialOptionIdsRef.current].filter(Boolean).map(String));
+            };
+            const keepChosen = (prev) => { const ids = chosen(); return prev.filter((item) => ids.has(String(item._id))); };
+            setCustomers((prev) => mergeById(extractArray(customersRes), keepChosen(prev)));
             setPriorities(extractArray(prioritiesRes));
             setCategories(extractArray(categoriesRes));
             setTypes(extractArray(typesRes));
-            setProducts(extractArray(productsRes));
+            setProducts((prev) => mergeById(extractArray(productsRes), keepChosen(prev)));
             setSources(extractArray(sourcesRes));
             setDesignations(extractArray(designationsRes));
             setAssets(extractArray(assetsRes));
@@ -1858,6 +1888,7 @@ const CSMTickets = () => {
                 issueTitle: manualFormData.issueTitle,
                 complaintTypeId: manualFormData.complaintTypeId || null,
                 complaintDetail: manualFormData.complaintDetail || '',
+                complaintCategory: manualFormData.complaintCategory || '',
                 discomId: manualFormData.discomId || null,
                 circleId: manualFormData.circleId || null,
                 divisionId: manualFormData.divisionId || null,
@@ -1920,6 +1951,7 @@ const CSMTickets = () => {
                 type: 'Service',
                 complaintTypeId: '',
                 complaintDetail: '',
+                complaintCategory: '',
                 discomId: '',
                 circleId: '',
                 divisionId: '',
@@ -1979,6 +2011,7 @@ const CSMTickets = () => {
             invoiceId: '',
             complaintTypeId: '',
             complaintDetail: '',
+            complaintCategory: '',
             discomId: '',
             circleId: '',
             divisionId: '',
@@ -2050,6 +2083,7 @@ const CSMTickets = () => {
             setGeneratedSerial('');
 
             if (asset) {
+                serialOptionIdsRef.current = [asset.customerId?._id || asset.customerId, asset.productId?._id || asset.productId, `${asset._id}_cust`, `${asset._id}_prod`];
                 let targetCustId = asset.customerId?._id || (typeof asset.customerId === 'string' ? asset.customerId : null);
                 let custObj = typeof asset.customerId === 'object' && asset.customerId !== null ? asset.customerId : null;
                 let targetCustName = asset.customerName || asset.customerId?.companyName || asset.customerId?.customerName || asset.customerNameStr || '';
@@ -2110,13 +2144,13 @@ const CSMTickets = () => {
                 let targetProdCode = asset.productCode || asset.productId?.productCode || '';
 
                 if (prodObj && prodObj._id) {
-                    setProducts(prev => {
-                        const exists = prev.some(p => String(p._id) === String(prodObj._id));
-                        if (!exists) {
-                            return [{ _id: prodObj._id, productName: prodObj.productName || targetProdName, productCode: prodObj.productCode || targetProdCode }, ...prev];
-                        }
-                        return prev;
-                    });
+                    setProducts(prev => mergeById(prev, [{
+                        _id: prodObj._id,
+                        productName: prodObj.productName || targetProdName,
+                        description: prodObj.description || '',
+                        productCode: prodObj.productCode || targetProdCode,
+                        mgr4: prodObj.mgr4
+                    }]));
                 } else if (targetProdId && (targetProdName || targetProdCode)) {
                     setProducts(prev => {
                         const exists = prev.some(p => String(p._id) === String(targetProdId));
@@ -2135,7 +2169,7 @@ const CSMTickets = () => {
                         if (match) targetProdId = match._id;
                     }
                     if (!targetProdId && (pCode || pName)) {
-                        const match = products.find(p => (p.productCode || '').toLowerCase() === pCode || (p.productName || '').toLowerCase() === pName);
+                        const match = findProductOf(products, pCode, pName);
                         if (match) targetProdId = match._id;
                     }
                 }
@@ -2211,19 +2245,19 @@ const CSMTickets = () => {
                             matchedInvoice = invMatch._id;
                         }
                     }
-                    if (!matchedInvoice && invList.length > 0) {
-                        matchedInvoice = invList[0]._id;
-                    }
+                    // A serial without an invoice of its own is not linked to another invoice of the
+                    // customer, which offered that invoice's products (client, 2026-12-29).
 
                     const nextData = {
                         ...prev,
                         customerId: targetCustId || prev.customerId || '',
-                        productId: targetProdId || prev.productId || '',
+                        // Never the product of the serial looked up before this one.
+                        productId: targetProdId || '',
                         assetId: asset._id || '',
                         serialNumber: asset.serialNumber || cleanSN,
                         pincode: custPincode,
-                        invoiceId: matchedInvoice || prev.invoiceId || '',
-                        manualInvoiceNo: targetInvoiceNo || prev.manualInvoiceNo || '',
+                        invoiceId: matchedInvoice || '',
+                        manualInvoiceNo: targetInvoiceNo || '',
                         mgr4Category: mgr4Val || prev.mgr4Category || ''
                     };
                     
@@ -2315,6 +2349,7 @@ const CSMTickets = () => {
                 'Division': t.divisionName || '',
                 'Sub Division': t.subDivisionName || '',
                 'Site Name': t.siteName || '',
+                'Complaint Category': t.complaintCategory || '',
                 'Subject': t.issueTitle || '',
                 'Description': t.description || '',
                 'Priority': t.priorityId?.name || '',
@@ -3643,7 +3678,8 @@ const CSMTickets = () => {
 
                                         return filteredProds.map(p => ({
                                             value: p._id || p.value,
-                                            label: p.productCode ? `${p.productName} (${p.productCode})` : p.productName
+                                            // An invoice's line may carry an older name: Product Master's is shown.
+                                            label: productLabel((Array.isArray(products) ? products : []).find(own => String(own._id) === String(p._id || p.value)) || p)
                                         }));
                                     })()
                                 }
@@ -3990,6 +4026,11 @@ const CSMTickets = () => {
                         <SiteNameField
                             value={formData.siteName}
                             onChange={(siteName) => setFormData((prev) => ({ ...prev, siteName }))}
+                            labelClass="block text-[10px] font-black text-slate-400 uppercase tracking-widest mb-1"
+                        />
+                        <ComplaintCategoryField
+                            value={formData.complaintCategory}
+                            onChange={(complaintCategory) => setFormData((prev) => ({ ...prev, complaintCategory }))}
                             labelClass="block text-[10px] font-black text-slate-400 uppercase tracking-widest mb-1"
                         />
                             </div>
@@ -4819,7 +4860,7 @@ const CSMTickets = () => {
                                 <SearchableSelect
                                     options={products.map(p => ({
                                         value: p._id,
-                                        label: `${p.productName} (${p.productCode})`
+                                        label: productLabel(p)
                                     }))}
                                     value={manualFormData.productId}
                                     onChange={(val) => setManualFormData({ ...manualFormData, productId: val })}
@@ -4923,6 +4964,11 @@ const CSMTickets = () => {
                         <SiteNameField
                             value={manualFormData.siteName}
                             onChange={(siteName) => setManualFormData((prev) => ({ ...prev, siteName }))}
+                            labelClass="block text-[10px] font-black text-slate-400 uppercase tracking-widest mb-1.5"
+                        />
+                        <ComplaintCategoryField
+                            value={manualFormData.complaintCategory}
+                            onChange={(complaintCategory) => setManualFormData((prev) => ({ ...prev, complaintCategory }))}
                             labelClass="block text-[10px] font-black text-slate-400 uppercase tracking-widest mb-1.5"
                         />
 

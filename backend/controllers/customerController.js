@@ -139,11 +139,8 @@ const buildCustomerQuery = async (req) => {
     // 2026-12-04). The record stays for their tickets and transfer history, but nothing can be
     // given to a person who is no longer an employee.
     if (String(req.query.excludeDeletedEmployees) === 'true') {
-        const EmployeeProfile = require('../models/EmployeeProfile');
-        const employeeIds = await EmployeeProfile.find({ companyId: req.user?.companyId })
-            .setOptions({ bypassBranch: true })
-            .distinct('_id');
-        query.$and = [...(query.$and || []), { $or: [{ employeeProfileId: null }, { employeeProfileId: { $in: employeeIds } }] }];
+        const { customerNotDeletedEmployee } = require('../utils/deletedEmployees');
+        query.$and = [...(query.$and || []), await customerNotDeletedEmployee(req.user?.companyId)];
     }
 
     return query;

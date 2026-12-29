@@ -1,5 +1,6 @@
 const mongoose = require('mongoose');
 const ExcelJS = require('exceljs');
+const { deletedEmployeeCheck } = require('../utils/deletedEmployees');
 const User = require('../models/User');
 const MGR = require('../models/MGR');
 const Branch = require('../models/Branch');
@@ -87,7 +88,7 @@ exports.getAllUsers = async (req, res) => {
         const query = withActiveBranchScope(companyId ? { companyId } : {});
 
         const users = await User.find(query)
-            .select('_id name email role reportsTo branchId assignedBranches status companyId customPermissions mgrRemoved mgrAccess vendorId createdAt')
+            .select('_id name email role reportsTo branchId assignedBranches status companyId customPermissions mgrRemoved mgrAccess vendorId createdAt employeeProfileId')
             .populate('reportsTo', 'name email')
             .populate('branchId', 'name code branchPrefix')
             .populate('assignedBranches', 'name code branchPrefix')
@@ -95,7 +96,11 @@ exports.getAllUsers = async (req, res) => {
             .sort({ createdAt: -1 })
             .lean();
 
-        res.json(users);
+        // The dropdowns of every module read this list: a deleted employee is not offered. Authorization,
+        // where their login is managed, asks for them with ?includeDeletedEmployees=true.
+        if (req.query?.includeDeletedEmployees === 'true') return res.json(users);
+        const isDeletedEmployee = await deletedEmployeeCheck(companyId);
+        res.json(users.filter((user) => !isDeletedEmployee(user)));
     } catch (error) {
         console.error('[getAllUsers] Error:', error.message, error.stack);
         res.status(500).json({ message: 'Failed to load users', error: error.message });

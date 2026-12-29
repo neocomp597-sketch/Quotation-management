@@ -1,4 +1,5 @@
 import { formatDate } from './helpers';
+import { productText } from './productLabel';
 
 /**
  * The fields of an Invoice Bulk Upload entry, in the order and with the labels of its Add Single
@@ -46,7 +47,7 @@ export const assetEntryFields = (asset) => {
     return [
         { key: 'serialNumber', label: 'Serial Number', value: text(asset.serialNumber) },
         { key: 'productCode', label: 'Product Code', value: text(product?.productCode || asset.productCode) },
-        { key: 'productName', label: 'Product Name', value: text(product?.productName || asset.productName) },
+        { key: 'productName', label: 'Product Name', value: productText(product) || text(asset.productName) },
         { key: 'status', label: 'Status', value: text(asset.status) },
         { key: 'customer', label: 'Customer Name', value: text(customer?.companyName || customer?.customerName || asset.customerNameStr) },
         { key: 'customerCode', label: 'Customer Code', value: text(customer?.externalCode || asset.customerCode) },

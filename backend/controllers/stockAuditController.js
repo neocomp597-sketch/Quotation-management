@@ -3,6 +3,7 @@ const XLSX = require('xlsx');
 const StockAuditBatch = require('../models/StockAuditBatch');
 const StockAuditItem = require('../models/StockAuditItem');
 const StockAuditLog = require('../models/StockAuditLog');
+const { deletedEmployeeCheck } = require('../utils/deletedEmployees');
 const User = require('../models/User');
 const Product = require('../models/Product');
 const Notification = require('../models/Notification');
@@ -626,7 +627,9 @@ exports.searchUsers = async (req, res) => {
             const regex = new RegExp(escapeRegex(search), 'i');
             filter.$or = [{ name: regex }, { email: regex }];
         }
-        const users = await User.find(filter).select('name email').sort({ name: 1 }).limit(20).lean();
+        const isDeletedEmployee = await deletedEmployeeCheck(req.user.companyId);
+        const found = await User.find(filter).select('name email employeeProfileId').sort({ name: 1 }).limit(60).lean();
+        const users = found.filter((user) => !isDeletedEmployee(user)).slice(0, 20);
         res.json(users.map(u => ({ name: u.name, email: lower(u.email) })));
     } catch (error) {
         fail(res, 500, 'Error searching users: ' + error.message);

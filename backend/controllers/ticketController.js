@@ -6,6 +6,8 @@ const Customer = require('../models/Customer');
 const User = require('../models/User');
 const CustomerContact = require('../models/CustomerContact');
 const ComplaintType = require('../models/ComplaintType');
+const { COMPLAINT_CATEGORIES, categoryOfDetail } = require('../config/complaintCategories');
+const { customerNotDeletedEmployee } = require('../utils/deletedEmployees');
 const DiscomArea = require('../models/DiscomArea');
 const { broadcastCrmUpdate } = require('../config/socket');
 const { mgrAccessCondition, mgr1FilterCondition } = require('../utils/mgrAccess');
@@ -41,6 +43,12 @@ const applyComplaintFields = async (ticketBody, companyId, existing = null) => {
     const typeGiven = ticketBody.complaintTypeId !== undefined;
     const detailGiven = ticketBody.complaintDetail !== undefined;
     delete ticketBody.complaintType;
+    const categoryGiven = ticketBody.complaintCategory !== undefined;
+    if (categoryGiven) {
+        const category = String(ticketBody.complaintCategory || '').trim();
+        if (category && !COMPLAINT_CATEGORIES.includes(category)) return 'Select a Category from the list.';
+        ticketBody.complaintCategory = category;
+    }
     if (!typeGiven && !detailGiven) return null;
 
     const same = (a, b) => String(a || '').trim().toLowerCase() === String(b || '').trim().toLowerCase();
@@ -66,6 +74,8 @@ const applyComplaintFields = async (ticketBody, companyId, existing = null) => {
     const listed = (type.details || []).find((value) => same(value, detail));
     if (detail && !listed && !keepsDetail) return `Select Details of Complaint from the list for ${type.name}.`;
     Object.assign(ticketBody, { complaintTypeId: type._id, complaintType: type.name, complaintDetail: listed || detail });
+    // A request without the category (another client) gets the one of its detail.
+    if (detailGiven && !categoryGiven) ticketBody.complaintCategory = categoryOfDetail(listed || detail, type.name);
     return null;
 };
 
@@ -992,6 +1002,7 @@ const listTickets = async (req, res) => {
                     { problemName: regex },
                     { complaintType: regex },
                     { complaintDetail: regex },
+                    { complaintCategory: regex },
                     // Customer & contact
                     { contactName: regex },
                     { contactPhone: regex },
@@ -1757,8 +1768,8 @@ const EMPLOYEE_PERSON_FILTER = { isVacant: { $ne: true }, status: { $ne: 'Vacant
  * branches. Without a search: the employees of the branch being worked in (home or assigned branch).
  * With one: any employee of the company, by name, code, mobile or email.
  */
-const ticketEmployeeCustomers = async ({ companyId, branchId, searchOr, limit }) => {
-    const filter = { employeeProfileId: { $ne: null } };
+const ticketEmployeeCustomers = async ({ companyId, branchId, searchOr, limit, notDeleted }) => {
+    const filter = { employeeProfileId: { $ne: null }, $and: [notDeleted] };
     if (companyId) filter.companyId = companyId;
     if (searchOr) {
         filter.$or = searchOr;
@@ -1803,6 +1814,9 @@ exports.getTicketCustomerOptions = async (req, res) => {
             query.$or = searchOr;
         }
         const limit = Math.min(50, Math.max(1, Number(req.query.limit) || 50));
+        // A deleted employee's customer record is not offered (client, 2026-12-29).
+        const notDeleted = await customerNotDeletedEmployee(req.user?.companyId);
+        query.$and = [notDeleted];
         const [customers, employeeCustomers] = await Promise.all([
             Customer.find(query)
                 .select(TICKET_CUSTOMER_FIELDS)
@@ -1810,7 +1824,7 @@ exports.getTicketCustomerOptions = async (req, res) => {
                 .sort(TICKET_CUSTOMER_SORT)
                 .limit(limit)
                 .lean(),
-            ticketEmployeeCustomers({ companyId: req.user?.companyId, branchId, searchOr, limit })
+            ticketEmployeeCustomers({ companyId: req.user?.companyId, branchId, searchOr, limit, notDeleted })
         ]);
         const listed = new Set(customers.map((customer) => String(customer._id)));
         res.json([...customers, ...employeeCustomers.filter((customer) => !listed.has(String(customer._id)))]);

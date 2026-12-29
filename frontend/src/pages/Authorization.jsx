@@ -114,7 +114,8 @@ const Authorization = () => {
     const fetchUsers = async (companyId = selectedCompanyId) => {
         setUsersLoading(true);
         try {
-            const params = companyId ? { companyId } : {};
+            // The logins of deleted employees too, which the dropdowns elsewhere leave out.
+            const params = { ...(companyId ? { companyId } : {}), includeDeletedEmployees: true };
             const res = await userService.getAll(params);
             setUsers(res.data || []);
         } catch (err) {

@@ -703,10 +703,14 @@ const TicketDetail = () => {
                                     ))}
                                 </div>
                             )}
-                            {ticket.siteName && (
-                                <div className="min-w-0">
-                                    <span className="block text-[10px] font-black uppercase tracking-widest text-slate-400">Site Name</span>
-                                    <span className="block break-words">{ticket.siteName}</span>
+                            {(ticket.siteName || ticket.complaintCategory) && (
+                                <div className="grid grid-cols-2 gap-2">
+                                    {[['Site Name', ticket.siteName], ['Complaint Category', ticket.complaintCategory]].map(([label, value]) => (
+                                        <div key={label} className="min-w-0">
+                                            <span className="block text-[10px] font-black uppercase tracking-widest text-slate-400">{label}</span>
+                                            <span className="block break-words">{value || '-'}</span>
+                                        </div>
+                                    ))}
                                 </div>
                             )}
 
