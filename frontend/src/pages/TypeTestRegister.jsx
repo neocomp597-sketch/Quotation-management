@@ -6,7 +6,7 @@ import { formatDate, formatDateTime, resolveImageUrl } from '../utils/helpers';
 import {
     MdDashboard, MdListAlt, MdInventory2, MdSchedule, MdFactCheck, MdAdd, MdDownload,
     MdCloudUpload, MdAssignment, MdVerified, MdUpdate, MdErrorOutline, MdInfoOutline, MdArrowBack, MdPendingActions,
-    MdMinimize, MdOpenInFull, MdClose
+    MdMinimize, MdOpenInFull, MdClose, MdFlag
 } from 'react-icons/md';
 import { toast } from 'react-toastify';
 import { useAuth } from '../context/AuthContext';
@@ -50,6 +50,26 @@ const badgeTone = (s) => {
 const Badge = ({ value }) => (
     <span className={`inline-flex items-center rounded-full border px-2 py-0.5 text-xs font-bold whitespace-nowrap ${badgeTone(value)}`}>{value || 'Not set'}</span>
 );
+
+// Red, yellow and green flags of the Testing pipeline (client, 2026-12-29). Every record has one:
+// red when its certificate has expired, green when it is valid for more than FLAG_DUE_DAYS more
+// days, yellow for everything still to be done (testing, or a renewal that is due).
+const FLAG_DUE_DAYS = 90;
+const FLAGS = [
+    { key: 'red', label: 'Red', hint: 'Expired', text: 'text-rose-500', bar: 'bg-rose-500' },
+    { key: 'yellow', label: 'Yellow', hint: `Testing pending or due in ${FLAG_DUE_DAYS} days`, text: 'text-amber-400', bar: 'bg-amber-400' },
+    { key: 'green', label: 'Green', hint: 'Valid', text: 'text-emerald-500', bar: 'bg-emerald-500' }
+];
+const flagOf = (r) => {
+    if (r.displayStatus === 'Expired') return 'red';
+    if (r.displayStatus !== 'Valid') return 'yellow';
+    const days = r.daysToExpiry;
+    return days !== null && days !== undefined && days <= FLAG_DUE_DAYS ? 'yellow' : 'green';
+};
+const Flag = ({ value, size = 18 }) => {
+    const flag = FLAGS.find(f => f.key === value);
+    return <MdFlag size={size} className={`shrink-0 ${flag.text}`} role="img" aria-label={`${flag.label} flag`} title={`${flag.label} flag: ${flag.hint}`} />;
+};
 
 const toInputDate = (d) => (d ? new Date(d).toISOString().split('T')[0] : '');
 const productText = (p) => (p ? `${p.productCode ? `${p.productCode} — ` : ''}${p.productName || ''}` : '');
@@ -621,7 +641,8 @@ const TypeTestRegister = () => {
         { key: 'pending', label: 'Pending Records', hint: 'Applicable, not yet tested', icon: <MdPendingActions size={20} />, color: 'from-violet-500 to-purple-600', rows: pending, go: () => showPage('pending') }
     ];
     const pipeline = TEST_STATUSES.map(s => ({ key: `status:${s}`, label: s, rows: activeRecords.filter(r => r.displayStatus === s) }));
-    const dashSelection = [...dashboardCards.filter(c => !c.go), ...pipeline].find(c => c.key === dashFilter);
+    const flagGroups = FLAGS.map(f => ({ ...f, key: `flag:${f.key}`, flag: f.key, label: `${f.label} flag`, rows: activeRecords.filter(r => flagOf(r) === f.key) }));
+    const dashSelection = [...dashboardCards.filter(c => !c.go), ...pipeline, ...flagGroups].find(c => c.key === dashFilter);
     const toggleDashFilter = (key) => setDashFilter(prev => (prev === key ? '' : key));
     const upcoming = activeRecords.filter(r => hasExpiry(r) && r.daysToExpiry <= 180).sort(byExpiry).slice(0, 8);
     const dashRows = dashSelection ? [...dashSelection.rows].sort(byExpiry) : upcoming;
@@ -1102,7 +1123,7 @@ const TypeTestRegister = () => {
                                                                     {hasExpiry(r) && <><br /><span className={muted}>{expiryNote(r)}</span></>}
                                                                 </td>
                                                                 <td className={`${TD} min-w-[110px]`}>{r.ownerId?.name || '—'}</td>
-                                                                <td className={TDN}><div className="flex flex-col items-start gap-1"><Badge value={r.displayStatus} /><Badge value={r.renewalState} /></div></td>
+                                                                <td className={TDN}><div className="flex flex-col items-start gap-1"><span className="flex items-center gap-1"><Flag value={flagOf(r)} /><Badge value={r.displayStatus} /></span><Badge value={r.renewalState} /></div></td>
                                                                 <td className={TD}><button className={SMALL} onClick={() => openHistoryPage(r)}>History</button></td>
                                                             </tr>
                                                         )) : <Empty cols={5}>{dashSelection ? 'No records in this category.' : 'No upcoming renewals.'}</Empty>}
@@ -1112,10 +1133,25 @@ const TypeTestRegister = () => {
                                         </div>
                                         <div className={PANEL}>
                                             <h2 className="text-sm font-black text-slate-800 uppercase tracking-wide mb-2">Testing pipeline</h2>
+                                            {/* Flag totals; a click lists that flag's records in the table beside. */}
+                                            <div className="grid grid-cols-3 gap-2 mb-3">
+                                                {flagGroups.map(f => (
+                                                    <button
+                                                        key={f.key}
+                                                        type="button"
+                                                        aria-pressed={dashFilter === f.key}
+                                                        aria-label={`${f.label}: ${f.rows.length}`}
+                                                        onClick={() => toggleDashFilter(f.key)}
+                                                        className={`rounded-xl border px-2.5 py-2 text-left transition ${dashFilter === f.key ? 'border-teal-500 bg-teal-50 ring-1 ring-teal-200' : 'border-slate-200 hover:bg-slate-50'}`}
+                                                    >
+                                                        <span className="flex items-center gap-1.5"><Flag value={f.flag} size={20} /><b className="text-lg leading-none tabular-nums text-slate-900">{f.rows.length}</b></span>
+                                                        <span className="mt-1 block text-[11px] font-semibold leading-tight text-slate-500">{f.hint}</span>
+                                                    </button>
+                                                ))}
+                                            </div>
                                             {pipeline.map(({ key, label: s, rows }) => {
                                                 const n = rows.length;
-                                                const width = activeRecords.length ? Math.min(100, (n / activeRecords.length) * 100) : 0;
-                                                const color = s === 'Valid' ? 'bg-emerald-500' : s === 'Expired' ? 'bg-rose-500' : s === 'In Progress' ? 'bg-primary-500' : s === 'Not Started' ? 'bg-slate-400' : 'bg-amber-500';
+                                                const flags = FLAGS.map(f => ({ ...f, count: rows.filter(r => flagOf(r) === f.key).length })).filter(f => f.count);
                                                 return (
                                                     <button
                                                         key={key}
@@ -1124,8 +1160,16 @@ const TypeTestRegister = () => {
                                                         onClick={() => toggleDashFilter(key)}
                                                         className={`block w-full text-left my-1.5 px-2 py-2 rounded-lg transition ${dashFilter === key ? 'bg-teal-50 ring-1 ring-teal-200' : 'hover:bg-slate-50'}`}
                                                     >
-                                                        <div className="flex justify-between text-[13px] mb-1.5"><span>{s}</span><b>{n}</b></div>
-                                                        <div className="h-[7px] bg-slate-100 rounded-full overflow-hidden"><div className={`h-full ${color}`} style={{ width: `${width}%` }} /></div>
+                                                        <div className="flex items-center justify-between gap-2 text-[13px] mb-1.5">
+                                                            <span>{s}</span>
+                                                            <span className="flex items-center gap-2.5">
+                                                                {flags.map(f => <span key={f.key} className="flex items-center text-xs font-bold text-slate-600"><Flag value={f.key} size={16} />{flags.length > 1 && f.count}</span>)}
+                                                                <b className="min-w-[1ch] text-right">{n}</b>
+                                                            </span>
+                                                        </div>
+                                                        <div className="flex h-[7px] bg-slate-100 rounded-full overflow-hidden">
+                                                            {flags.map(f => <div key={f.key} className={`h-full ${f.bar}`} style={{ width: `${(f.count / activeRecords.length) * 100}%` }} />)}
+                                                        </div>
                                                     </button>
                                                 );
                                             })}
