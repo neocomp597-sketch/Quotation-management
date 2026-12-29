@@ -3351,6 +3351,11 @@ const CSMTickets = () => {
                                 </tbody>
                             </table>
                         </div>
+                        {/* How many tickets the search and filters found, on a single page too (client, 2026-12-28). */}
+                        <p className="px-4 pt-1 text-sm font-semibold text-slate-600" role="status">
+                            <span className="font-black text-slate-900">{(pagination?.total ?? tickets.length).toLocaleString('en-IN')}</span>
+                            {(pagination?.total ?? tickets.length) === 1 ? ' ticket' : ' tickets'}{search.trim() ? ' found' : ''}
+                        </p>
                         <PaginationControls
                             className="px-4 py-3"
                             pagination={pagination}

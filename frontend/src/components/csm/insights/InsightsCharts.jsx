@@ -5,7 +5,7 @@ import {
 } from 'recharts';
 import {
     MdArrowUpward, MdArrowDownward, MdCheck, MdCheckCircle, MdSchedule, MdErrorOutline, MdWarningAmber,
-    MdChevronRight, MdExpandLess, MdExpandMore, MdTableRows, MdShowChart, MdInfoOutline,
+    MdChevronRight, MdExpandLess, MdExpandMore, MdTableRows, MdShowChart, MdBarChart, MdInfoOutline,
 } from 'react-icons/md';
 import { fmtBucket, fmtCount, fmtHours, fmtPct, share } from './insightsKit';
 
@@ -267,13 +267,20 @@ export const MeterList = ({ rows, color, onSelect, isSelected, limit = 6, emptyT
 
 // ─── Raised vs closed over time ─────────────────────────────────────────────
 export const TrendCard = ({ trend, granularity, colors, totals }) => {
-    const [asTable, setAsTable] = useState(false);
+    // Bars first (client, 2026-12-28); the line is still a tap away.
+    const [view, setView] = useState('bars');
     const series = [
         { key: 'created', label: 'Raised', color: colors.notStarted, total: totals.created },
         { key: 'closed', label: 'Resolved / closed', color: colors.closed, total: totals.closed },
     ];
     const hasData = trend.some((row) => row.created || row.closed);
     const step = { day: 'per day', week: 'per week', month: 'per month' }[granularity];
+    const tooltip = ({ active, payload, label }) => (active && payload?.length ? (
+        <ChartTooltip
+            title={fmtBucket(label, granularity, false)}
+            rows={series.map((item) => ({ label: item.label, color: item.color, value: fmtCount(payload[0].payload[item.key]) }))}
+        />
+    ) : null);
     return (
         <Card
             title="Raised vs closed"
@@ -281,8 +288,9 @@ export const TrendCard = ({ trend, granularity, colors, totals }) => {
             className="lg:col-span-2"
             action={(
                 <div className="flex gap-1.5 shrink-0">
-                    <ToggleButton active={!asTable} onClick={() => setAsTable(false)} label="Chart"><MdShowChart size={15} /><span className="hidden sm:inline">Chart</span></ToggleButton>
-                    <ToggleButton active={asTable} onClick={() => setAsTable(true)} label="Table"><MdTableRows size={15} /><span className="hidden sm:inline">Table</span></ToggleButton>
+                    {[['bars', 'Bar', <MdBarChart size={15} />], ['line', 'Line', <MdShowChart size={15} />], ['table', 'Table', <MdTableRows size={15} />]].map(([id, label, icon]) => (
+                        <ToggleButton key={id} active={view === id} onClick={() => setView(id)} label={label}>{icon}<span className="hidden sm:inline">{label}</span></ToggleButton>
+                    ))}
                 </div>
             )}
         >
@@ -296,56 +304,71 @@ export const TrendCard = ({ trend, granularity, colors, totals }) => {
                 ))}
             </div>
             {!hasData && <Empty>No tickets raised or closed in this period.</Empty>}
-            {hasData && !asTable && (
+            {hasData && view !== 'table' && (
                 <div className="h-56 sm:h-72 -ml-2">
                     <ResponsiveContainer width="100%" height="100%">
-                        <AreaChart data={trend} margin={{ top: 8, right: 8, left: 0, bottom: 0 }}>
-                            <defs>
-                                {series.map((item) => (
-                                    <linearGradient key={item.key} id={`insights-${item.key}`} x1="0" y1="0" x2="0" y2="1">
-                                        <stop offset="0%" stopColor={item.color} stopOpacity={0.22} />
-                                        <stop offset="100%" stopColor={item.color} stopOpacity={0} />
-                                    </linearGradient>
-                                ))}
-                            </defs>
-                            <CartesianGrid vertical={false} stroke={colors.grid} />
-                            <XAxis
-                                dataKey="key"
-                                tickFormatter={(key) => fmtBucket(key, granularity)}
-                                tick={{ fill: colors.axis, fontSize: 11 }}
-                                tickLine={false}
-                                axisLine={{ stroke: colors.grid }}
-                                minTickGap={28}
-                                interval="preserveStartEnd"
-                            />
-                            <YAxis allowDecimals={false} tick={{ fill: colors.axis, fontSize: 11 }} tickLine={false} axisLine={false} width={32} />
-                            <Tooltip
-                                cursor={{ stroke: colors.axis, strokeWidth: 1 }}
-                                content={({ active, payload, label }) => (active && payload?.length ? (
-                                    <ChartTooltip
-                                        title={fmtBucket(label, granularity, false)}
-                                        rows={series.map((item) => ({ label: item.label, color: item.color, value: fmtCount(payload[0].payload[item.key]) }))}
-                                    />
-                                ) : null)}
-                            />
-                            {series.map((item) => (
-                                <Area
-                                    key={item.key}
-                                    type="monotone"
-                                    dataKey={item.key}
-                                    name={item.label}
-                                    stroke={item.color}
-                                    strokeWidth={2}
-                                    fill={`url(#insights-${item.key})`}
-                                    dot={false}
-                                    activeDot={{ r: 4, strokeWidth: 2, stroke: colors.surface }}
+                        {view === 'bars' ? (
+                            <BarChart data={trend} margin={{ top: 8, right: 8, left: 0, bottom: 0 }} barGap={1} barCategoryGap="20%">
+                                <CartesianGrid vertical={false} stroke={colors.grid} />
+                                <XAxis
+                                    dataKey="key"
+                                    tickFormatter={(key) => fmtBucket(key, granularity)}
+                                    tick={{ fill: colors.axis, fontSize: 11 }}
+                                    tickLine={false}
+                                    axisLine={{ stroke: colors.grid }}
+                                    minTickGap={28}
+                                    interval="preserveStartEnd"
                                 />
-                            ))}
-                        </AreaChart>
+                                <YAxis allowDecimals={false} tick={{ fill: colors.axis, fontSize: 11 }} tickLine={false} axisLine={false} width={32} />
+                                <Tooltip cursor={{ fill: colors.grid, opacity: 0.5 }} content={tooltip} />
+                                {series.map((item) => (
+                                    <Bar key={item.key} dataKey={item.key} name={item.label} fill={item.color} radius={[3, 3, 0, 0]} maxBarSize={28} />
+                                ))}
+                            </BarChart>
+                        ) : (
+                            <AreaChart data={trend} margin={{ top: 8, right: 8, left: 0, bottom: 0 }}>
+                                <defs>
+                                    {series.map((item) => (
+                                        <linearGradient key={item.key} id={`insights-${item.key}`} x1="0" y1="0" x2="0" y2="1">
+                                            <stop offset="0%" stopColor={item.color} stopOpacity={0.22} />
+                                            <stop offset="100%" stopColor={item.color} stopOpacity={0} />
+                                        </linearGradient>
+                                    ))}
+                                </defs>
+                                <CartesianGrid vertical={false} stroke={colors.grid} />
+                                <XAxis
+                                    dataKey="key"
+                                    tickFormatter={(key) => fmtBucket(key, granularity)}
+                                    tick={{ fill: colors.axis, fontSize: 11 }}
+                                    tickLine={false}
+                                    axisLine={{ stroke: colors.grid }}
+                                    minTickGap={28}
+                                    interval="preserveStartEnd"
+                                />
+                                <YAxis allowDecimals={false} tick={{ fill: colors.axis, fontSize: 11 }} tickLine={false} axisLine={false} width={32} />
+                                <Tooltip
+                                    cursor={{ stroke: colors.axis, strokeWidth: 1 }}
+                                    content={tooltip}
+                                />
+                                {series.map((item) => (
+                                    <Area
+                                        key={item.key}
+                                        type="monotone"
+                                        dataKey={item.key}
+                                        name={item.label}
+                                        stroke={item.color}
+                                        strokeWidth={2}
+                                        fill={`url(#insights-${item.key})`}
+                                        dot={false}
+                                        activeDot={{ r: 4, strokeWidth: 2, stroke: colors.surface }}
+                                    />
+                                ))}
+                            </AreaChart>
+                        )}
                     </ResponsiveContainer>
                 </div>
             )}
-            {hasData && asTable && (
+            {hasData && view === 'table' && (
                 <div className="max-h-72 overflow-auto rounded-xl border border-slate-200 dark:border-slate-700">
                     <table className="w-full text-sm">
                         <thead className="sticky top-0 bg-slate-50 dark:bg-slate-900 text-xs text-slate-500 dark:text-slate-400">
@@ -520,7 +543,6 @@ export const SlaPanel = ({ sla, noSla, metPct, colors, activeSla, onSelect }) =>
 export const EngineerBoard = ({ engineers, unassigned, onSelect, isSelected }) => {
     const [expanded, setExpanded] = useState(false);
     if (!engineers.length) return <Empty>No ticket in view is assigned to an engineer.</Empty>;
-    const maxClosed = Math.max(...engineers.map((row) => row.closed), 1);
     const cards = expanded ? engineers : engineers.slice(0, 5);
     const tableRows = expanded ? engineers : engineers.slice(0, 10);
     return (
@@ -562,7 +584,7 @@ export const EngineerBoard = ({ engineers, unassigned, onSelect, isSelected }) =
                             <th className="text-right font-semibold py-2 px-3">Open</th>
                             <th className="text-right font-semibold py-2 px-3" title="Waiting for the customer; also counted in Open">Pending</th>
                             <th className="text-right font-semibold py-2 px-3">Cancelled</th>
-                            <th className="text-left font-semibold py-2 px-3 w-[28%]">Closed</th>
+                            <th className="text-right font-semibold py-2 px-3">Closed</th>
                             <th className="text-right font-semibold py-2 px-3">Avg time</th>
                             <th className="text-right font-semibold py-2 px-3">SLA met</th>
                             <th className="text-right font-semibold py-2 pl-3">Rating</th>
@@ -587,14 +609,7 @@ export const EngineerBoard = ({ engineers, unassigned, onSelect, isSelected }) =
                                     <td className="py-2 px-3 text-right tabular-nums">{fmtCount(row.open)}</td>
                                     <td className="py-2 px-3 text-right tabular-nums">{fmtCount(row.pending)}</td>
                                     <td className="py-2 px-3 text-right tabular-nums">{fmtCount(row.cancelled)}</td>
-                                    <td className="py-2 px-3">
-                                        <span className="flex items-center gap-2">
-                                            <span className="flex-1 h-2 rounded-full bg-slate-100 dark:bg-slate-700 overflow-hidden">
-                                                <span className="block h-full rounded-full bg-[#00b894] dark:bg-[#00a888]" style={{ width: `${(row.closed / maxClosed) * 100}%` }} />
-                                            </span>
-                                            <span className="w-8 text-right tabular-nums font-bold text-slate-900 dark:text-white">{fmtCount(row.closed)}</span>
-                                        </span>
-                                    </td>
+                                    <td className="py-2 px-3 text-right tabular-nums font-bold text-slate-900 dark:text-white">{fmtCount(row.closed)}</td>
                                     <td className="py-2 px-3 text-right tabular-nums">{fmtHours(row.avgResolutionHours)}</td>
                                     <td className="py-2 px-3 text-right tabular-nums">{fmtPct(row.slaMetPct)}</td>
                                     <td className="py-2 pl-3 text-right tabular-nums">{row.avgRating !== null ? `${row.avgRating}★` : '—'}</td>

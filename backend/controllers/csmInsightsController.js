@@ -3,6 +3,7 @@ const Ticket = require('../models/Ticket');
 const Branch = require('../models/Branch');
 const Priority = require('../models/Priority');
 const Engineer = require('../models/Engineer');
+const EmployeeProfile = require('../models/EmployeeProfile');
 const TicketCategory = require('../models/TicketCategory');
 const ComplaintType = require('../models/ComplaintType');
 const Customer = require('../models/Customer');
@@ -100,6 +101,29 @@ const textParam = (value) => {
     return { values: values.filter((item) => item !== NONE), none: values.includes(NONE) };
 };
 
+/**
+ * Departments go by name (the employee record holds text): spelling variants that differ only in case
+ * or spaces are one. The id is the name encoded, as a name may hold the comma that separates a list.
+ */
+const departmentKey = (value) => String(value || '').trim().replace(/\s+/g, ' ').toLowerCase();
+const departmentId = (value) => encodeURIComponent(departmentKey(value));
+const departmentParam = (value) => {
+    const { values, none } = textParam(value);
+    const keys = values.map((item) => { try { return departmentKey(decodeURIComponent(item)); } catch { return ''; } }).filter(Boolean);
+    return { keys, none };
+};
+
+/** The department name of each engineer matching `filter`, by engineer id; '' when the employee has none. */
+const engineerDepartments = async (filter = {}) => {
+    const engineers = await Engineer.find(filter).select('employeeId').setOptions(CROSS_BRANCH).lean();
+    const employeeIds = engineers.map((engineer) => engineer.employeeId).filter(Boolean);
+    const employees = employeeIds.length
+        ? await EmployeeProfile.find({ _id: { $in: employeeIds } }).select('department').setOptions(CROSS_BRANCH).lean()
+        : [];
+    const byEmployee = new Map(employees.map((employee) => [String(employee._id), String(employee.department || '').trim().replace(/\s+/g, ' ')]));
+    return new Map(engineers.map((engineer) => [String(engineer._id), byEmployee.get(String(engineer.employeeId)) || '']));
+};
+
 /** The screen's filters from the query string; a malformed date is refused, unknown values dropped. */
 const parseFilters = (query = {}) => {
     const from = parseDay(query.from, 'From date');
@@ -115,6 +139,7 @@ const parseFilters = (query = {}) => {
         complaintTypes: textParam(query.complaintTypes),
         categories: idParam(query.categories),
         engineers: idParam(query.engineers),
+        departments: departmentParam(query.departments),
         mgr1: idParam(query.mgr1Ids).ids,
         sla: ['met', 'breached'].includes(query.sla) ? query.sla : ''
     };
@@ -126,6 +151,16 @@ const idCondition = (field, { ids, none }) => (
 const textCondition = (field, { values, none }) => (
     values.length || none ? { [field]: { $in: [...values, ...(none ? [null, ''] : [])] } } : null
 );
+
+/** Tickets assigned to an engineer of the departments picked ("Not set" = an engineer without one). */
+const departmentCondition = async ({ keys, none }) => {
+    if (!keys.length && !none) return null;
+    const departments = await engineerDepartments();
+    const ids = [...departments]
+        .filter(([, name]) => (name ? keys.includes(departmentKey(name)) : none))
+        .map(([id]) => new mongoose.Types.ObjectId(id));
+    return { assignedEngineerId: { $in: ids } };
+};
 
 /**
  * The database conditions of the filters other than the dates and SLA (worked out per ticket).
@@ -139,6 +174,7 @@ const filterConditions = async (filters) => {
         textCondition('complaintType', filters.complaintTypes),
         idCondition('categoryId', filters.categories),
         idCondition('assignedEngineerId', filters.engineers),
+        await departmentCondition(filters.departments),
         // Tickets of the products carrying any of the MGR 1 values picked.
         filters.mgr1.length ? await accessCondition({ mgr1: filters.mgr1 }) : null
     ];
@@ -513,6 +549,9 @@ exports.getInsightFilters = async (req, res) => {
                 ...(allowedMgr1 ? { _id: { $in: allowedMgr1 } } : {})
             }).select('code description').sort({ code: 1 }).lean()
         ]);
+        const departmentOf = await engineerDepartments({ _id: { $in: engineerIds } });
+        const departments = new Map();
+        departmentOf.forEach((name) => { if (name && !departments.has(departmentId(name))) departments.set(departmentId(name), name); });
         const names = (values) => [...new Set(values.map(textOf).filter(Boolean))].sort((a, b) => a.localeCompare(b));
         res.json({
             statuses: STATUSES,
@@ -521,7 +560,12 @@ exports.getInsightFilters = async (req, res) => {
                 .sort((a, b) => (a.resolutionSlaHours ?? Infinity) - (b.resolutionSlaHours ?? Infinity))
                 .map(({ _id, name, color }) => ({ id: _id, name, color })),
             categories: categories.map(({ _id, name }) => ({ id: _id, name })),
-            engineers: engineers.map(({ _id, name, status }) => ({ id: _id, name, inactive: Boolean(status && status !== 'Active') })),
+            engineers: engineers.map(({ _id, name, status }) => {
+                const department = departmentOf.get(String(_id));
+                return { id: _id, name, inactive: Boolean(status && status !== 'Active'), departmentId: department ? departmentId(department) : NONE };
+            }),
+            // Those of the engineers above, so that every choice has tickets.
+            departments: [...departments].map(([id, name]) => ({ id, name })).sort((a, b) => a.name.localeCompare(b.name)),
             complaintTypes: names([...complaintTypes.map((type) => type.name), ...usedComplaintTypes]),
             sources: names(sources),
             mgr1: mgr1.map(({ _id, code, description }) => ({ id: _id, name: description || code, code }))

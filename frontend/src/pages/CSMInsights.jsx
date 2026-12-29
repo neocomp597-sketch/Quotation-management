@@ -12,13 +12,13 @@ import {
 } from '../components/csm/insights/InsightsCharts';
 import {
     chartColors, OPEN_STATUSES, STATUS_GROUP_STATUSES, NONE, PRESETS, LIST_FILTERS, EMPTY_FILTERS,
-    filtersFromParams, paramsFromFilters, requestParams, activeFilterCount, periodLabel, changeOf,
+    filtersFromParams, paramsFromFilters, requestParams, activeFilterCount, periodLabel, changeOf, periodOf,
     fmtCount, fmtPct, fmtHours, fmtDay, ymd,
 } from '../components/csm/insights/insightsKit';
 
 const FILTER_LABELS = {
     branches: 'Branch', statuses: 'Status', priorities: 'Priority', sources: 'Source',
-    complaintTypes: 'Complaint', categories: 'Category', engineers: 'Engineer', mgr1Ids: 'MGR 1',
+    complaintTypes: 'Complaint', categories: 'Category', departments: 'Department', engineers: 'Engineer', mgr1Ids: 'MGR 1',
 };
 const sameSet = (a, b) => a.length === b.length && a.every((item) => b.includes(item));
 
@@ -48,6 +48,35 @@ const MiniStat = ({ icon, label, value, note }) => {
             </span>
         </span>
     </div>
+    );
+};
+
+/** From and To of the Custom period, under the period buttons; they apply together on Apply. */
+const CustomDates = ({ from, to, onApply }) => {
+    const [draft, setDraft] = useState({ from, to });
+    const error = draft.from && draft.to && draft.from > draft.to ? 'From date cannot be later than To date.' : '';
+    const changed = draft.from !== from || draft.to !== to;
+    return (
+        <form
+            onSubmit={(event) => { event.preventDefault(); if (!error && changed) onApply(draft.from, draft.to); }}
+            className="grid grid-cols-2 sm:flex sm:flex-wrap items-end gap-3"
+        >
+            {[['from', 'From'], ['to', 'To']].map(([key, label]) => (
+                <label key={key} className="block min-w-0">
+                    <span className="block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1">{label}</span>
+                    <input
+                        type="date"
+                        value={draft[key]}
+                        onChange={(event) => { const { value } = event.target; setDraft((current) => ({ ...current, [key]: value })); }}
+                        className="w-full sm:w-44 h-10 px-3 rounded-xl border border-slate-200 bg-white text-sm text-slate-800 focus:outline-none focus:ring-2 focus:ring-primary-500 dark:bg-slate-900 dark:border-slate-600 dark:text-slate-100 dark:[color-scheme:dark]"
+                    />
+                </label>
+            ))}
+            <button type="submit" disabled={Boolean(error) || !changed} className="col-span-2 h-10 px-5 rounded-xl bg-primary-600 text-white text-sm font-bold hover:bg-primary-700 disabled:opacity-50">
+                Apply
+            </button>
+            {error && <p className="col-span-2 sm:w-full text-xs font-semibold text-rose-600">{error}</p>}
+        </form>
     );
 };
 
@@ -106,12 +135,18 @@ const CSMInsights = () => {
     const update = (patch) => apply({ ...filters, ...patch });
     const toggleIn = (key, id) => update({ [key]: filters[key].includes(id) ? filters[key].filter((item) => item !== id) : [...filters[key], id] });
     const toggleStatuses = (statuses) => update({ statuses: sameSet(filters.statuses, statuses) ? [] : statuses });
+    // Custom starts from the period shown, so the dates are filled in and the figures stay the same.
+    const openCustom = () => {
+        if (filters.preset === 'custom') return;
+        const [from, to] = periodOf(filters);
+        update({ preset: 'custom', from, to });
+    };
     const closeSheet = useCallback(() => setSheetOpen(false), []);
 
     // ─── Active filter chips ────────────────────────────────────────────────
     const nameOf = (key, id) => {
-        if (id === NONE) return key === 'engineers' ? 'No engineer' : 'Not set';
-        const list = { branches: options?.branches, priorities: options?.priorities, categories: options?.categories, engineers: options?.engineers, mgr1Ids: options?.mgr1 }[key];
+        if (id === NONE) return { engineers: 'No engineer', departments: 'No department set' }[key] || 'Not set';
+        const list = { branches: options?.branches, priorities: options?.priorities, categories: options?.categories, engineers: options?.engineers, departments: options?.departments, mgr1Ids: options?.mgr1 }[key];
         return list ? list.find((item) => String(item.id) === String(id))?.name || '…' : id;
     };
     const chips = [
@@ -208,7 +243,7 @@ const CSMInsights = () => {
                 })}
                 <button
                     type="button"
-                    onClick={() => setSheetOpen(true)}
+                    onClick={openCustom}
                     aria-pressed={filters.preset === 'custom'}
                     className={`shrink-0 h-9 px-3.5 rounded-full text-[13px] font-semibold border transition-colors ${filters.preset === 'custom'
                         ? 'bg-slate-900 border-slate-900 text-white dark:bg-white dark:border-white dark:text-slate-900'
@@ -217,6 +252,10 @@ const CSMInsights = () => {
                     {filters.preset === 'custom' ? periodLabel(filters) : 'Custom…'}
                 </button>
             </div>
+
+            {filters.preset === 'custom' && (
+                <CustomDates key={`${filters.from}|${filters.to}`} from={filters.from} to={filters.to} onApply={(from, to) => update({ from, to })} />
+            )}
 
             {/* Filters in use */}
             {chips.length > 0 && (
@@ -301,6 +340,15 @@ const CSMInsights = () => {
                     </div>
 
                     <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+                        <Card title="Engineers" subtitle="By tickets closed. Pending = waiting for the customer, also counted in Open. Tap an engineer to see only the tickets assigned to them." className="lg:col-span-2">
+                            <EngineerBoard
+                                engineers={data.engineers}
+                                unassigned={k.unassigned}
+                                onSelect={(row) => toggleIn('engineers', row.id)}
+                                isSelected={(row) => filters.engineers.includes(row.id)}
+                            />
+                        </Card>
+
                         <TrendCard
                             trend={data.trend}
                             granularity={data.range.granularity}
@@ -354,15 +402,6 @@ const CSMInsights = () => {
 
                         <Card title="Needs attention" subtitle="Open tickets: overdue first, then the oldest. Tap to open.">
                             <AttentionList rows={data.attention} onOpen={(row) => navigate(`/csm/tickets/${row.id}`)} />
-                        </Card>
-
-                        <Card title="Engineers" subtitle="By tickets closed. Pending = waiting for the customer, also counted in Open. Tap an engineer to see only the tickets assigned to them." className="lg:col-span-2">
-                            <EngineerBoard
-                                engineers={data.engineers}
-                                unassigned={k.unassigned}
-                                onSelect={(row) => toggleIn('engineers', row.id)}
-                                isSelected={(row) => filters.engineers.includes(row.id)}
-                            />
                         </Card>
 
                         <CollapsibleCard title="Product group (MGR 1)" subtitle="From the ticket's product.">

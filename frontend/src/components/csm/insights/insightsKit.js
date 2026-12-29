@@ -111,7 +111,7 @@ export const fmtBucket = (key, granularity, short = true) => {
 };
 
 // ─── Filters in the URL ─────────────────────────────────────────────────────
-export const LIST_FILTERS = ['branches', 'statuses', 'priorities', 'sources', 'complaintTypes', 'categories', 'engineers', 'mgr1Ids'];
+export const LIST_FILTERS = ['branches', 'statuses', 'priorities', 'sources', 'complaintTypes', 'categories', 'departments', 'engineers', 'mgr1Ids'];
 /** The "Not set" choice of a list filter (also the server's). */
 export const NONE = 'none';
 
