@@ -4,7 +4,7 @@ import { useAuth } from '../context/AuthContext';
 import { csmService, productService, voucherService, userService, importService, uploadService, invalidateApiCache } from '../services/api';
 import { formatDate } from '../utils/helpers';
 import { toast } from 'react-toastify';
-import { MdExpandLess, MdExpandMore, MdAdd, MdSearch, MdFilterList, MdArrowForward, MdEdit, MdDelete, MdPublish, MdFileDownload, MdInfoOutline, MdPhotoCamera, MdCloudUpload, MdPeople, MdAccountTree, MdCorporateFare, MdPrint, MdVisibility, MdArrowUpward, MdArrowDownward, MdUnfoldMore } from 'react-icons/md';
+import { MdCalendarToday, MdExpandLess, MdExpandMore, MdAdd, MdSearch, MdFilterList, MdArrowForward, MdEdit, MdDelete, MdPublish, MdFileDownload, MdInfoOutline, MdPhotoCamera, MdCloudUpload, MdPeople, MdAccountTree, MdCorporateFare, MdPrint, MdVisibility, MdArrowUpward, MdArrowDownward, MdUnfoldMore } from 'react-icons/md';
 import PaginationControls from '../components/PaginationControls';
 import PortalDropdown from '../components/PortalDropdown';
 import TicketAssigneePicker from '../components/TicketAssigneePicker';
@@ -320,7 +320,7 @@ const CSMTickets = () => {
         // The analytics views and metric filters are left behind; the status picked stays applied
         setSearchParams((previous) => {
             const next = new URLSearchParams({ tab: newTab });
-            if (previous.get('status')) next.set('status', previous.get('status'));
+            ['status', 'createdFrom', 'createdTo'].forEach((key) => { if (previous.get(key)) next.set(key, previous.get(key)); });
             return next;
         });
     };
@@ -364,6 +364,26 @@ const CSMTickets = () => {
             const next = new URLSearchParams(previous);
             next.set('status', status || 'all');
             // A status in the URL would otherwise count as a metric filter and change the default tab
+            if (!next.has('tab')) next.set('tab', activeTab);
+            return next;
+        }, { replace: true });
+    };
+    // Date filter (client, 2026-12-29): the days the tickets were raised, kept in the URL like the
+    // status. A year still being typed (0002) is not applied, and the earlier date is always From.
+    const createdFrom = searchParams.get('createdFrom') || '';
+    const createdTo = searchParams.get('createdTo') || '';
+    const usableDate = (value) => (/^[2-9]\d{3}-\d{2}-\d{2}$/.test(value) ? value : '');
+    const [dateFrom, dateTo] = usableDate(createdFrom) && usableDate(createdTo)
+        ? [createdFrom, createdTo].sort()
+        : [usableDate(createdFrom), usableDate(createdTo)];
+    const applyDates = (dates) => {
+        setPage(1);
+        setSearchParams((previous) => {
+            const next = new URLSearchParams(previous);
+            Object.entries(dates).forEach(([key, value]) => { if (value) next.set(key, value); else next.delete(key); });
+            // The days picked replace those of the dashboard card that opened the register.
+            next.delete('createdOn');
+            if (!next.has('status')) next.set('status', filterStatus || 'all');
             if (!next.has('tab')) next.set('tab', activeTab);
             return next;
         }, { replace: true });
@@ -892,6 +912,8 @@ const CSMTickets = () => {
         if (createdOn === 'today' || createdOn === 'yesterday') {
             queryParams.createdOn = createdOn;
         }
+        if (dateFrom) queryParams.createdFrom = dateFrom;
+        if (dateTo) queryParams.createdTo = dateTo;
         if (filterInvoiceType === 'manual') {
             queryParams.isManual = 'true';
         } else if (filterInvoiceType === 'standard') {
@@ -1066,7 +1088,7 @@ const CSMTickets = () => {
 
     useEffect(() => {
         fetchTickets();
-    }, [page, pageSize, filterStatus, filterPriority, filterInvoiceType, filterCustomer, filterTeamMember, filterTeamBranch, activeTab, branchView, viewMgr1, listSort.by, listSort.order]);
+    }, [page, pageSize, filterStatus, filterPriority, filterInvoiceType, filterCustomer, filterTeamMember, filterTeamBranch, activeTab, branchView, viewMgr1, dateFrom, dateTo, listSort.by, listSort.order]);
 
     // The search applies as the user types (client, 2026-12-03: "filter is not working": it used to
     // wait for Enter), after a short pause, from the first page.
@@ -1089,7 +1111,7 @@ const CSMTickets = () => {
         };
         window.addEventListener('onCrmSocketUpdate', handleRealtimeUpdate);
         return () => window.removeEventListener('onCrmSocketUpdate', handleRealtimeUpdate);
-    }, [page, pageSize, filterStatus, filterPriority, filterInvoiceType, filterCustomer, filterTeamMember, filterTeamBranch, activeTab, branchView, viewMgr1, listSort.by, listSort.order]);
+    }, [page, pageSize, filterStatus, filterPriority, filterInvoiceType, filterCustomer, filterTeamMember, filterTeamBranch, activeTab, branchView, viewMgr1, dateFrom, dateTo, listSort.by, listSort.order]);
 
     const teamCustomers = activeTab === 'team';
     useEffect(() => {
@@ -3058,6 +3080,32 @@ const CSMTickets = () => {
                                 <option value="standard">System Tickets</option>
                                 <option value="manual">Manual Tickets</option>
                             </select>
+                        </div>
+
+                        {/* Date Filter: when the ticket was raised */}
+                        <div className="flex flex-wrap items-center gap-2 bg-slate-50 border border-slate-100 rounded-2xl px-4 py-1.5" role="group" aria-label="Ticket date">
+                            <MdCalendarToday className="text-slate-400" />
+                            <span className="text-xs font-black uppercase tracking-wider text-slate-400">Date</span>
+                            {[['createdFrom', createdFrom, 'From'], ['createdTo', createdTo, 'To']].map(([key, value, label]) => (
+                                <DateInput
+                                    key={key}
+                                    value={value}
+                                    onChange={(e) => applyDates({ [key]: e.target.value })}
+                                    placeholder={label}
+                                    aria-label={`${label} date`}
+                                    className="rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-xs font-bold text-slate-700"
+                                    style={{ minWidth: '7.5rem' }}
+                                />
+                            ))}
+                            {(createdFrom || createdTo) && (
+                                <button
+                                    type="button"
+                                    onClick={() => applyDates({ createdFrom: '', createdTo: '' })}
+                                    className="text-xs font-bold text-primary-700 hover:underline"
+                                >
+                                    Clear
+                                </button>
+                            )}
                         </div>
 
                         {/* Status Filter */}

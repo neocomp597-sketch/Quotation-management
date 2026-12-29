@@ -332,7 +332,9 @@ const ServiceVisits = () => {
     const fetchVisits = async () => {
         setLoading(true);
         try {
-            const res = await csmService.getVisits();
+            // Only the user's own visits, for admins and managers too (client, 2026-12-29); a team's
+            // visits are seen on their tickets.
+            const res = await csmService.getVisits({ scope: 'self' });
             const data = Array.isArray(res.data) ? res.data : (res.data?.data || []);
             setVisits(data);
             setLoadError('');
@@ -878,7 +880,7 @@ const ServiceVisits = () => {
                                 Field Service Visits
                             </h1>
                             <p className="text-slate-500 dark:text-slate-400 font-semibold text-sm">
-                                Manage field engineer dispatches, visit check-ins, service reports and visit completion.
+                                The visits assigned to you: check-ins, service reports and visit completion.
                             </p>
                         </div>
                         {canCreate && (
