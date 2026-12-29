@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { MdClose, MdSearch, MdCheck } from 'react-icons/md';
-import { EMPTY_FILTERS, NONE, PRESETS, LIST_FILTERS, periodOf } from './insightsKit';
+import { EMPTY_FILTERS, NONE, LIST_FILTERS } from './insightsKit';
 
 const Section = ({ title, count, onClear, children }) => (
     <section className="py-4 border-b border-slate-100 dark:border-slate-700/60 last:border-b-0">
@@ -101,7 +101,7 @@ const CheckList = ({ items, selected, onToggle, placeholder, allLabel, onSelectA
 const NOT_SET = { id: NONE, name: 'Not set' };
 
 /**
- * The Filters panel: a sheet from the bottom on a phone, a drawer from the right on wider screens.
+ * The Filters panel (the period is picked on the page itself): a sheet from the bottom on a phone, a drawer from the right on wider screens.
  * Changes are kept in a draft until "Show results"; the page mounts it only while open, so each
  * opening starts from the filters in use.
  */
@@ -126,6 +126,10 @@ const InsightsFilterSheet = ({ onClose, options, value, onApply }) => {
         sources: [...(options?.sources || []).map((source) => ({ id: source, name: source })), NOT_SET],
         complaintTypes: [NOT_SET, ...(options?.complaintTypes || []).map((type) => ({ id: type, name: type }))],
         categories: [...(options?.categories || []), NOT_SET],
+        departments: [
+            ...(options?.departments || []),
+            ...((options?.engineers || []).some((engineer) => engineer.departmentId === NONE) ? [{ id: NONE, name: 'No department set' }] : []),
+        ],
         engineers: [
             { id: NONE, name: 'No engineer (unassigned)' },
             ...(options?.engineers || []).map((engineer) => ({ ...engineer, note: engineer.inactive ? 'Inactive' : '' })),
@@ -138,23 +142,21 @@ const InsightsFilterSheet = ({ onClose, options, value, onApply }) => {
         [key]: current[key].includes(id) ? current[key].filter((item) => item !== id) : [...current[key], id],
     }));
     const clear = (key) => () => setDraft((current) => ({ ...current, [key]: [] }));
-    const setPreset = (preset) => setDraft((current) => {
-        if (preset !== 'custom') return { ...current, preset };
-        // Custom starts from the period shown, so the dates are filled in.
-        const [from, to] = periodOf(current);
-        return { ...current, preset, from: current.from || from, to: current.to || to };
+    // Picking departments narrows the Engineer list to them; engineers already picked outside them are dropped.
+    const inDepartments = (engineer, departments) => !departments.length || departments.includes(engineer.departmentId);
+    const toggleDepartment = (id) => setDraft((current) => {
+        const departments = current.departments.includes(id) ? current.departments.filter((item) => item !== id) : [...current.departments, id];
+        const allowed = lists.engineers.filter((engineer) => inDepartments(engineer, departments)).map((engineer) => String(engineer.id));
+        return { ...current, departments, engineers: current.engineers.filter((engineer) => allowed.includes(String(engineer))) };
     });
 
-    const rangeError = draft.preset === 'custom' && draft.from && draft.to && draft.from > draft.to
-        ? 'From date cannot be later than To date.'
-        : '';
     const changes = LIST_FILTERS.reduce((sum, key) => sum + draft[key].length, 0) + (draft.sla ? 1 : 0);
-    const listSection = (key, title, { many = false, placeholder, allLabel } = {}) => (
+    const listSection = (key, title, { many = false, placeholder, allLabel, items = lists[key], onToggle = toggle(key) } = {}) => (
         lists[key].length > (key === 'engineers' || key === 'complaintTypes' ? 1 : 0) && (
             <Section title={title} count={draft[key].length} onClear={clear(key)}>
                 {many
-                    ? <CheckList items={lists[key]} selected={draft[key]} onToggle={toggle(key)} placeholder={placeholder} allLabel={allLabel} onSelectAll={clear(key)} />
-                    : <ChipGroup items={lists[key]} selected={draft[key]} onToggle={toggle(key)} />}
+                    ? <CheckList items={items} selected={draft[key]} onToggle={onToggle} placeholder={placeholder} allLabel={allLabel} onSelectAll={clear(key)} />
+                    : <ChipGroup items={items} selected={draft[key]} onToggle={onToggle} />}
             </Section>
         )
     );
@@ -173,31 +175,6 @@ const InsightsFilterSheet = ({ onClose, options, value, onApply }) => {
                 </div>
 
                 <div className="flex-1 overflow-y-auto overscroll-contain px-5">
-                    <Section title="Period (date raised)">
-                        <div className="flex flex-wrap gap-2">
-                            {PRESETS.map((preset) => (
-                                <Chip key={preset.id} selected={draft.preset === preset.id} onClick={() => setPreset(preset.id)}>{preset.label}</Chip>
-                            ))}
-                            <Chip selected={draft.preset === 'custom'} onClick={() => setPreset('custom')}>Custom</Chip>
-                        </div>
-                        {draft.preset === 'custom' && (
-                            <div className="mt-3 grid grid-cols-2 gap-3">
-                                {[['from', 'From'], ['to', 'To']].map(([key, label]) => (
-                                    <label key={key} className="block">
-                                        <span className="block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1">{label}</span>
-                                        <input
-                                            type="date"
-                                            value={draft[key]}
-                                            onChange={(event) => setDraft((current) => ({ ...current, [key]: event.target.value }))}
-                                            className="w-full h-11 px-3 rounded-xl border border-slate-200 bg-white text-sm text-slate-800 focus:outline-none focus:ring-2 focus:ring-primary-500 dark:bg-slate-900 dark:border-slate-600 dark:text-slate-100 dark:[color-scheme:dark]"
-                                        />
-                                    </label>
-                                ))}
-                                {rangeError && <p className="col-span-2 text-xs font-semibold text-rose-600">{rangeError}</p>}
-                            </div>
-                        )}
-                    </Section>
-
                     {listSection('statuses', 'Status')}
 
                     <Section title="SLA" count={draft.sla ? 1 : 0} onClear={() => setDraft((current) => ({ ...current, sla: '' }))}>
@@ -223,7 +200,12 @@ const InsightsFilterSheet = ({ onClose, options, value, onApply }) => {
                     {listSection('branches', 'Branch', { many: true, placeholder: 'Search branches', allLabel: 'All branches' })}
                     {listSection('mgr1Ids', 'Product group (MGR 1)', { many: true, placeholder: 'Search MGR 1' })}
                     {listSection('complaintTypes', 'Complaint type', { many: lists.complaintTypes.length > 10, placeholder: 'Search complaint types' })}
-                    {listSection('engineers', 'Engineer', { many: true, placeholder: 'Search engineers' })}
+                    {listSection('departments', 'Department', { many: true, placeholder: 'Search departments', allLabel: 'All departments', onToggle: toggleDepartment })}
+                    {listSection('engineers', 'Engineer', {
+                        many: true,
+                        placeholder: 'Search engineers',
+                        items: lists.engineers.filter((engineer) => inDepartments(engineer, draft.departments)),
+                    })}
                     {listSection('sources', 'Source')}
                     {listSection('categories', 'Category')}
                 </div>
@@ -231,14 +213,13 @@ const InsightsFilterSheet = ({ onClose, options, value, onApply }) => {
                 <div className="flex gap-3 px-5 py-4 border-t border-slate-100 dark:border-slate-700/60 pb-[max(1rem,env(safe-area-inset-bottom))]">
                     <button
                         type="button"
-                        onClick={() => setDraft({ ...EMPTY_FILTERS })}
+                        onClick={() => setDraft((current) => ({ ...EMPTY_FILTERS, preset: current.preset, from: current.from, to: current.to }))}
                         className="h-12 px-5 rounded-xl border border-slate-200 text-sm font-bold text-slate-700 hover:bg-slate-50 dark:border-slate-600 dark:text-slate-200 dark:hover:bg-slate-700"
                     >
                         Reset all
                     </button>
                     <button
                         type="button"
-                        disabled={Boolean(rangeError)}
                         onClick={() => onApply(draft)}
                         className="flex-1 h-12 rounded-xl bg-primary-600 text-white text-sm font-bold hover:bg-primary-700 disabled:opacity-50"
                     >

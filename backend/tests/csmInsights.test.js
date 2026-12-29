@@ -224,3 +224,47 @@ test('a malformed date is answered with 400, not a server error', async () => {
     assert.equal(res.statusCode, 400);
     assert.match(res.body.message, /From date/);
 });
+
+// Department filter (client, 2026-12-28): the engineer's department on their employee record.
+const [careEmployee, stores, blank] = [oid(), oid(), oid()];
+const [careEngineer, storesEngineer, blankEngineer, unlinked] = [oid(), oid(), oid(), oid()];
+const departmentAnswers = {
+    Engineer: [
+        { _id: careEngineer, name: 'Asha', employeeId: careEmployee }, { _id: storesEngineer, name: 'Bala', employeeId: stores },
+        { _id: blankEngineer, name: 'Chetan', employeeId: blank }, { _id: unlinked, name: 'Dev', employeeId: null }
+    ],
+    EmployeeProfile: [
+        { _id: careEmployee, department: ' Customer  Care ' }, { _id: stores, department: 'EDP & IT, SGCC' }, { _id: blank, department: '' }
+    ]
+};
+const assignedTo = () => db.queries('Ticket', 'find')[0].getFilter().$and
+    .filter((c) => c.assignedEngineerId).map((c) => c.assignedEngineerId.$in.map(String));
+
+test('Department: tickets of its engineers, whatever the case or spaces of the name, commas included', async () => {
+    answers = departmentAnswers;
+    await getInsights({ departments: 'customer%20care' });
+    assert.deepEqual(assignedTo(), [[String(careEngineer)]]);
+    db.reset();
+    await getInsights({ departments: `${encodeURIComponent('edp & it, sgcc')},none` });
+    assert.deepEqual(assignedTo(), [[storesEngineer, blankEngineer, unlinked].map(String)]);
+});
+
+test('Department: an unknown or malformed one finds no ticket or is dropped, never a server error', async () => {
+    answers = departmentAnswers;
+    await getInsights({ departments: 'nowhere' });
+    assert.deepEqual(assignedTo(), [[]]);
+    db.reset();
+    const res = await getInsights({ departments: '%E0%A4%A' });
+    assert.equal(res.statusCode, 200);
+});
+
+test('the filters offer the departments of the engineers with tickets, and each engineer\'s own', async () => {
+    answers = departmentAnswers;
+    const res = makeRes();
+    await insights.getInsightFilters({ user: ashok, query: {} }, res);
+    assert.equal(res.statusCode, 200, JSON.stringify(res.body));
+    assert.deepEqual(res.body.departments, [
+        { id: 'customer%20care', name: 'Customer Care' }, { id: 'edp%20%26%20it%2C%20sgcc', name: 'EDP & IT, SGCC' }
+    ]);
+    assert.deepEqual(res.body.engineers.map((row) => row.departmentId), ['customer%20care', 'edp%20%26%20it%2C%20sgcc', 'none', 'none']);
+});
