@@ -28,6 +28,8 @@ const db = install((query) => {
     if (name === 'Engineer' && query.op === 'findOne') {
         return query.getFilter().email === engineer.email ? engineer : null;
     }
+    // The logins here are not linked to an employee.
+    if (name === 'User' && query.op === 'findOne') return null;
     return new Error(`unexpected query ${name}.${query.op}`);
 });
 after(() => db.restore());

@@ -423,14 +423,18 @@ const CSMTickets = () => {
     const viewMgr1 = searchParams.get('mgr1') || '';
     const viewMgr1Name = searchParams.get('mgr1Name') || '';
     const viewParams = { ...(branchView ? { branchView } : {}), ...(viewMgr1 ? { mgr1: viewMgr1 } : {}) };
-    const inOtherBranchView = Boolean(branchView) && branchView !== String(activeBranchId);
-    // Branch filter of My Tickets / All Tickets (client, 2026-12-08): the branch selected in the
-    // header, all the user's branches, or one of them, kept in the URL as an Analytics card does.
+    // My Tickets lists the user's own tickets of every branch, so one assigned to them in another
+    // branch is not missed (client, 2026-12-29).
+    const isMyTab = activeTab === 'my';
+    const inOtherBranchView = !isMyTab && Boolean(branchView) && branchView !== String(activeBranchId);
+    // Branch filter of My Tickets (every branch, or one of them) and All Tickets (client, 2026-12-08:
+    // the branch selected in the header, all the user's branches, or one of them), kept in the URL as
+    // an Analytics card does.
     const changeBranchView = (value) => {
         setPage(1);
         setSearchParams((previous) => {
             const next = new URLSearchParams(previous);
-            if (value && value !== String(activeBranchId)) next.set('branchView', value);
+            if (value && (isMyTab || value !== String(activeBranchId))) next.set('branchView', value);
             else next.delete('branchView');
             if (!next.has('tab')) next.set('tab', activeTab);
             return next;
@@ -995,7 +999,7 @@ const CSMTickets = () => {
 
     const fetchTicketCustomers = async () => {
         try {
-            const params = activeTab === 'team' ? { tab: 'team' } : (branchView ? { branchView } : {});
+            const params = activeTab === 'team' ? { tab: 'team' } : { ...(isMyTab ? { tab: 'my' } : {}), ...(branchView ? { branchView } : {}) };
             const res = await csmService.getTicketCustomers(params);
             // A to Z, as the filter shows them (client, 2026-12-09).
             const label = (c) => c.companyName || c.customerName || '';
@@ -1113,11 +1117,10 @@ const CSMTickets = () => {
         return () => window.removeEventListener('onCrmSocketUpdate', handleRealtimeUpdate);
     }, [page, pageSize, filterStatus, filterPriority, filterInvoiceType, filterCustomer, filterTeamMember, filterTeamBranch, activeTab, branchView, viewMgr1, dateFrom, dateTo, listSort.by, listSort.order]);
 
-    const teamCustomers = activeTab === 'team';
     useEffect(() => {
         fetchTicketCustomers();
         // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [branchView, teamCustomers]);
+    }, [branchView, activeTab]);
 
     // The server changes a ticket only from its own branch (or one with no branch), so the list's
     // priority picker is offered on those rows; other branches' rows are changed after switching.
@@ -3002,7 +3005,8 @@ const CSMTickets = () => {
                 {!isFilterCollapsed && (
                     <div className="flex flex-wrap items-center gap-3 animate-fade-in">
                         {/* Branch (client, 2026-12-08). My Team Tickets: every branch of the team's tickets or
-                            one of them; the other tabs: the header's branch, all the user's branches or one. */}
+                            one of them; My Tickets: every branch or one of the user's; All Tickets: the
+                            header's branch, all the user's branches or one. */}
                         {activeTab === 'team' ? (
                             <div className="flex items-center gap-2 bg-slate-50 border border-slate-100 rounded-2xl px-4 py-1.5">
                                 <MdCorporateFare className="text-slate-400" />
@@ -3021,14 +3025,18 @@ const CSMTickets = () => {
                                 <MdCorporateFare className="text-slate-400" />
                                 <span className="text-xs font-black uppercase tracking-wider text-slate-400">Branch</span>
                                 <select
-                                    value={branchView && branchView !== String(activeBranchId) ? branchView : ''}
+                                    value={isMyTab ? (branchView === 'all' ? '' : branchView) : (inOtherBranchView ? branchView : '')}
                                     onChange={(e) => changeBranchView(e.target.value)}
                                     className="bg-transparent border-none outline-none text-xs font-bold text-slate-700 cursor-pointer max-w-[180px]"
                                 >
-                                    <option value="">{activeBranch?.name ? `${activeBranch.name} (current)` : 'Current branch'}</option>
-                                    <option value="all">All Branches</option>
+                                    {isMyTab ? <option value="">All Branches</option> : (
+                                        <>
+                                            <option value="">{activeBranch?.name ? `${activeBranch.name} (current)` : 'Current branch'}</option>
+                                            <option value="all">All Branches</option>
+                                        </>
+                                    )}
                                     {ticketBranchOptions.branches
-                                        .filter((b) => String(b._id) !== String(activeBranchId))
+                                        .filter((b) => isMyTab || String(b._id) !== String(activeBranchId))
                                         .map((b) => <option key={b._id} value={String(b._id)}>{b.name}</option>)}
                                 </select>
                             </div>

@@ -392,19 +392,31 @@ const getEngineerForUser = async (user) => {
 };
 
 /**
+ * Whether one of these engineers of a ticket is the user: by the login's email, or by the employee the
+ * login is linked to. Many logins have another email than Employee Master, whose email the engineer
+ * record carries (client, 2026-12-29: assigned tickets did not show for the assignee).
+ */
+const isOneOfEngineers = async (user, engineers) => {
+    const ids = engineers.filter(Boolean).map((engineer) => String(engineer._id || engineer));
+    if (!ids.length) return false;
+    const byEmail = await getEngineerForUser(user);
+    if (byEmail && ids.includes(String(byEmail._id))) return true;
+    const login = await User.findOne({ _id: user?.id, companyId: user?.companyId }).select('employeeProfileId').lean();
+    if (!login?.employeeProfileId) return false;
+    return Boolean(await Engineer.exists({ _id: { $in: ids }, companyId: user.companyId, employeeId: login.employeeProfileId }));
+};
+const isAssignedEngineer = (user, ticket) => (
+    isOneOfEngineers(user, [ticket.assignedEngineerId, ...(ticket.assignedEngineerIds || [])])
+);
+
+/**
  * Whether the user may open a ticket's details: admins and managers may open any ticket in
  * their company; everyone else only tickets assigned to their engineer record.
  */
 const canViewTicketDetails = async (user, ticket) => {
     if (isAdminOrManagerUser(user)) return true;
     if (isTicketCreator(user, ticket)) return true;
-    const engineer = await getEngineerForUser(user);
-    if (engineer) {
-        const engIdStr = engineer._id.toString();
-        const primaryEngIdStr = ticket.assignedEngineerId?._id?.toString() || ticket.assignedEngineerId?.toString();
-        const assignedEngIdsStr = (ticket.assignedEngineerIds || []).map(e => e._id?.toString() || e.toString());
-        if (primaryEngIdStr === engIdStr || assignedEngIdsStr.includes(engIdStr)) return true;
-    }
+    if (await isAssignedEngineer(user, ticket)) return true;
     // A senior sees the tickets of the people reporting to them (client, 2026-12-08), as listed
     // under My Team Tickets.
     return Boolean(ticket?._id) && isHierarchyTicket(user, ticket._id);
@@ -419,12 +431,7 @@ exports.applyDiscomFields = applyDiscomFields;
 const canEditTicket = async (user, ticket) => {
     if (isAdminOrManagerUser(user)) return true;
     if (isTicketCreator(user, ticket)) return true;
-    const engineer = await getEngineerForUser(user);
-    if (!engineer) return false;
-    const engIdStr = engineer._id.toString();
-    const primaryEngIdStr = ticket.assignedEngineerId?._id?.toString() || ticket.assignedEngineerId?.toString();
-    const assignedEngIdsStr = (ticket.assignedEngineerIds || []).map(e => e._id?.toString() || e.toString());
-    return primaryEngIdStr === engIdStr || assignedEngIdsStr.includes(engIdStr);
+    return isAssignedEngineer(user, ticket);
 };
 
 /** Branches the user may raise a ticket under. */
@@ -480,12 +487,14 @@ const loadHierarchyUserAndStaffIds = async (user) => {
 
     const selfUserIds = [currentUserIdStr];
     const selfEmails = currentUserEmail ? [currentUserEmail] : [];
+    // The login's own employee: its engineer record can have another email than the login.
+    const selfEmployeeId = allUsers.find((u) => String(u._id) === currentUserIdStr)?.employeeProfileId;
 
     const Engineer = require('../models/Engineer');
     const Salesperson = require('../models/Salesperson');
 
     const [selfEngineers, selfSalespeople, teamEngineers, teamSalespeople] = await Promise.all([
-        selfEmails.length ? Engineer.find({ companyId, email: { $in: selfEmails } }).select('_id').lean() : [],
+        engineerIdsOfPerson(companyId, { email: currentUserEmail, employeeProfileId: selfEmployeeId }),
         selfEmails.length ? Salesperson.find({ companyId, email: { $in: selfEmails } }).select('_id').lean() : [],
         teamEmails.length || teamEmployeeIds.length
             ? Engineer.find({ companyId, $or: [{ email: { $in: teamEmails } }, { employeeId: { $in: teamEmployeeIds } }] }).select('_id').lean()
@@ -495,7 +504,7 @@ const loadHierarchyUserAndStaffIds = async (user) => {
 
     return {
         selfUserIds,
-        selfEngineerIds: selfEngineers.map(e => e._id),
+        selfEngineerIds: selfEngineers,
         selfSalespersonIds: selfSalespeople.map(s => s._id),
         teamUserIds,
         teamEngineerIds: teamEngineers.map(e => e._id),
@@ -598,6 +607,22 @@ const teamTicketCondition = (hierarchyInfo) => {
     }
     // No one reports to the user: no team tickets.
     return teamOr.length > 0 ? { $or: teamOr } : { _id: null };
+};
+
+/** Tickets raised by or assigned to the user (My Tickets). */
+const ownTicketCondition = (hierarchyInfo) => hierarchyTicketCondition({
+    ...hierarchyInfo, teamUserIds: [], teamEngineerIds: [], teamSalespersonIds: []
+});
+
+/**
+ * Tabs that list every branch, not only the one selected in the header: My Team Tickets, and My Tickets
+ * unless one branch is picked in its Branch filter (?branchView=<id>). A ticket raised in another
+ * branch and assigned to the user did not show for them (client, 2026-12-29).
+ */
+const listsEveryBranch = (query = {}) => {
+    const tab = String(query.tab || '').toLowerCase().trim();
+    const view = String(query.branchView || '').toLowerCase().trim();
+    return tab === 'team' || (tab === 'my' && (!view || view === 'all'));
 };
 
 /** Whether a ticket, in any branch, was raised by or is assigned to the user or their team. */
@@ -748,7 +773,7 @@ const sortTicketRows = (rows, valueOf, order) => rows
 // header (client, 2026-12-08: a senior often works in another branch than their team); the team
 // condition keeps it to their tickets. The other tabs stay on the header's branch (or ?branchView).
 exports.getTickets = (req, res) => {
-    if (String(req.query.tab || '').toLowerCase().trim() === 'team') {
+    if (listsEveryBranch(req.query)) {
         return tenantStorage.run({ ...tenantStorage.getStore(), bypassBranch: true }, () => listTickets(req, res));
     }
     return listTickets(req, res);
@@ -872,16 +897,7 @@ const listTickets = async (req, res) => {
         const tab = (req.query.tab || '').toLowerCase().trim();
 
         if (tab === 'my') {
-            const selfUserObjIds = hierarchyInfo.selfUserIds.map(id => new mongoose.Types.ObjectId(id));
-            const myOr = [{ createdBy: { $in: selfUserObjIds } }];
-            if (hierarchyInfo.selfEngineerIds.length > 0) {
-                myOr.push({ assignedEngineerId: { $in: hierarchyInfo.selfEngineerIds } });
-                myOr.push({ assignedEngineerIds: { $in: hierarchyInfo.selfEngineerIds } });
-            }
-            if (hierarchyInfo.selfSalespersonIds.length > 0) {
-                myOr.push({ assignedSalespersonId: { $in: hierarchyInfo.selfSalespersonIds } });
-            }
-            andConditions.push({ $or: myOr });
+            andConditions.push(ownTicketCondition(hierarchyInfo));
         } else if (tab === 'team') {
             // ?teamMember=<user id>: one person of the team (My Team Tickets' Team Member filter,
             // client 2026-12-07): the tickets they raised or are assigned to. Only someone in the
@@ -1506,9 +1522,7 @@ exports.updateStatus = async (req, res) => {
         if (!ticket) return res.status(404).json({ message: 'Ticket not found' });
 
         if (!isAdminOrManagerUser(req.user)) {
-            const engineer = await getEngineerForUser(req.user);
-            const ticketEngineerId = ticket.assignedEngineerId?.toString();
-            if (!engineer || !ticketEngineerId || ticketEngineerId !== engineer._id.toString()) {
+            if (!(await isOneOfEngineers(req.user, [ticket.assignedEngineerId]))) {
                 return res.status(403).json({ message: 'Access denied: You can only update status for complaints assigned to you.' });
             }
         }
@@ -1865,14 +1879,15 @@ exports.getTicketCustomers = async (req, res) => {
     try {
         const companyId = req.user?.companyId;
         const mgrCondition = await exports.getTicketMgrCondition(req);
-        // ?tab=team: the customers of My Team Tickets, whose tickets come from every branch (getTickets).
-        const teamTab = String(req.query.tab || '').toLowerCase().trim() === 'team';
+        // ?tab=team, ?tab=my: the customers of those tabs, whose tickets come from every branch (getTickets).
+        const tab = String(req.query.tab || '').toLowerCase().trim();
         const conditions = [mgrCondition];
-        if (teamTab) conditions.push(teamTicketCondition(await getHierarchyUserAndStaffIds(req.user)));
+        if (tab === 'team') conditions.push(teamTicketCondition(await getHierarchyUserAndStaffIds(req.user)));
+        if (tab === 'my') conditions.push(ownTicketCondition(await getHierarchyUserAndStaffIds(req.user)));
         const ticketFilter = { companyId };
         if (conditions.some(Boolean)) ticketFilter.$and = conditions.filter(Boolean);
         // Not .distinct(): it skips tenantPlugin, and this list must stay within the selected branch.
-        const branchTickets = await Ticket.find(ticketFilter).select('customerId').setOptions(teamTab ? CROSS_BRANCH : {}).lean();
+        const branchTickets = await Ticket.find(ticketFilter).select('customerId').setOptions(listsEveryBranch(req.query) ? CROSS_BRANCH : {}).lean();
         const uniqueCustomerIds = [...new Set(branchTickets.map((ticket) => String(ticket.customerId || '')).filter(Boolean))];
         
         const customers = await Customer.find({ 

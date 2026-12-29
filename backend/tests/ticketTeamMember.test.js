@@ -81,11 +81,18 @@ test('the Branch filter of My Team Tickets keeps one branch', async () => {
     assert.equal((await list({ teamBranch: 'nonsense' })).statusCode, 400);
 });
 
-test('My Tickets stays on the branch selected in the header', async () => {
-    const res = makeRes();
-    await inBranch(() => ticketController.getTickets({ user: manager(), query: { tab: 'my' } }, res));
-    assert.equal(res.statusCode, 200, JSON.stringify(res.body));
-    assert.deepEqual(ticketFindBypassedBranch, [false]);
+// Client, 2026-12-29: a ticket raised in another branch and assigned to someone did not show for them.
+test("My Tickets lists the user's own tickets of every branch, or of the one picked", async () => {
+    const own = { tab: 'my' };
+    for (const query of [own, { ...own, branchView: 'all' }, { ...own, branchView: String(ulariaId) }, { tab: 'all' }]) {
+        const res = makeRes();
+        await inBranch(() => ticketController.getTickets({ user: manager(), query }, res));
+        assert.equal(res.statusCode, 200, JSON.stringify(res.body));
+    }
+    assert.deepEqual(ticketFindBypassedBranch, [true, true, false, false]);
+    // Only their own: not the team's.
+    const condition = db.queries('Ticket', 'find')[0].getFilter().$and.at(-1);
+    assert.deepEqual(condition.$or.find((c) => c.createdBy).createdBy.$in.map(String), [String(managerId)]);
 });
 
 test("the team list names the branches of the team's tickets", async () => {
