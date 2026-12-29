@@ -60,6 +60,8 @@ const TicketSchema = new mongoose.Schema({
     complaintTypeId: { type: mongoose.Schema.Types.ObjectId, ref: 'ComplaintType', default: null },
     complaintType: { type: String, default: '' },
     complaintDetail: { type: String, default: '' },
+    // Selected by the detail (config/complaintCategories.js); can be changed on the form (client, 2026-12-29).
+    complaintCategory: { type: String, trim: true, default: '' },
     // CSM Config > Discom, Circle, Division, Sub Division (client, 2026-12-09), each under the one
     // before it. The names are the ticket's own copy, as for the complaint type.
     discomId: { type: mongoose.Schema.Types.ObjectId, ref: 'DiscomArea', default: null },

@@ -16,6 +16,7 @@ router.get('/serials', serialTransferController.listSerials);
 router.get('/employee-customers', serialTransferController.searchEmployeeCustomers);
 router.get('/serials/export', serialTransferController.exportSerials);
 router.get('/serials/:assetId', serialTransferController.getSerial);
+router.get('/serials/:assetId/tickets', serialTransferController.listSerialTickets);
 router.put('/serials/:assetId/asset-no', serialTransferController.updateAssetNo);
 router.put('/serials/:assetId/warranty-end', serialTransferController.updateWarrantyEnd);
 router.post('/serials/:assetId/transfer', serialTransferController.transferSerial);

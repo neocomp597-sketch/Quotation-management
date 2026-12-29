@@ -332,6 +332,7 @@ const TypeTestRegister = () => {
                 documentUrl: c.documentUrl || '',
                 ackDocumentUrl: record.ackDocumentUrl || '',
                 ownerId: record.ownerId?._id || record.ownerId || '',
+                ownerName: record.ownerId?.name || '',
                 conductedByEmail: record.conductedByEmail || record.ownerId?.email || '',
                 reminderLeadDays: (record.reminderLeadDays || []).join(', '),
                 renewalStatus: record.renewalStatus || 'Not Due',
@@ -787,6 +788,8 @@ const TypeTestRegister = () => {
                             <Field label="Test conducted by *" htmlFor="tOwner">
                                 <select id="tOwner" className={INPUT} value={form.ownerId} onChange={e => chooseConductedBy(e.target.value)}>
                                     <option value="">Responsible person</option>
+                                    {/* A record of someone no longer in the list keeps their name. */}
+                                    {form.ownerId && form.ownerName && !users.some(u => u._id === form.ownerId) && <option value={form.ownerId}>{form.ownerName}</option>}
                                     {users.map(u => <option key={u._id} value={u._id}>{u.name}</option>)}
                                 </select>
                             </Field>

@@ -20,7 +20,7 @@ const abhinav = { _id: oid(), companyName: 'Abhinav Raut', customerName: 'Abhina
 let data;
 const db = install((query) => {
     const name = query.model.modelName;
-    if (name === 'EmployeeProfile' && query.op === 'distinct') return data.branchEmployees;
+    if (name === 'EmployeeProfile' && query.op === 'distinct') return query.getFilter().$or ? data.branchEmployees : [employeeProfileId];
     if (name === 'Customer' && query.op === 'find') {
         return 'employeeProfileId' in query.getFilter() ? data.employeeCustomers : data.branchCustomers;
     }
@@ -48,7 +48,7 @@ test('without a search: the branch\'s customers, then the employees of the branc
 
     assert.deepEqual(await options(), [shop, abhinav]);
 
-    const [employees] = db.queries('EmployeeProfile', 'distinct');
+    const employees = db.queries('EmployeeProfile', 'distinct').find((q) => q.getFilter().$or);
     const filter = employees.getFilter();
     assert.deepEqual(filter.$or, [{ branchId }, { assignedBranches: branchId }], 'home or assigned branch');
     assert.deepEqual(filter.isVacant, { $ne: true }, 'vacant positions are no people');
@@ -72,7 +72,11 @@ test('a search finds any employee of the company, also one whose customer is in 
 
     assert.deepEqual(await options({ search: 'abhinav raut' }), [abhinav]);
 
-    assert.equal(db.queries('EmployeeProfile').length, 0, 'no branch lookup when searching');
+    assert.ok(!db.queries('EmployeeProfile').some((q) => q.getFilter().$or), 'no branch lookup when searching');
+    // Deleted employees are not offered, in either list (client, 2026-12-29)
+    for (const query of [branchQuery(), employeeQuery()]) {
+        assert.deepEqual(query.getFilter().$and, [{ $or: [{ employeeProfileId: null }, { employeeProfileId: { $in: [employeeProfileId] } }] }]);
+    }
     const filter = employeeQuery().getFilter();
     assert.deepEqual(filter.employeeProfileId, { $ne: null });
     assert.ok(filter.$or.some((condition) => condition.companyName?.test('Abhinav Raut')), 'searched by name');

@@ -3,14 +3,14 @@ const AMC = require('../models/AMC');
 const Asset = require('../models/Asset');
 const AssetHistory = require('../models/AssetHistory');
 const Product = require('../models/Product');
-const { findDuplicate, normalizeProductKey } = require('../utils/productUniqueness');
+const { findDuplicate, normalizeProductKey, exactKeyRegex } = require('../utils/productUniqueness');
 const Customer = require('../models/Customer');
 const SerialTransfer = require('../models/SerialTransfer');
 const { formatDate } = require('../utils/dateFormat');
 const mongoose = require('mongoose');
 const ExcelJS = require('exceljs');
 require('../models/MGR');
-const { productMgrPopulate, applyProductMgrs, applyProductMgrsToAll, stripMgrFields } = require('../utils/productMgr');
+const { MGR_KEYS, productMgrPopulate, applyProductMgrs, applyProductMgrsToAll, stripMgrFields } = require('../utils/productMgr');
 const { customerPostalCodeOf, applyCustomerPostalCode } = require('../utils/customerPostalCode');
 const { loadDivisionSegmentLookup, resolveDivisionSegment } = require('../utils/divisionSegment');
 const { getMgrAccess, describeMgrAccess, accessCondition, mgrAccessCondition, accessAllowsProduct, canSeeProduct, MGR_ACCESS_DENIED } = require('../utils/mgrAccess');
@@ -1584,6 +1584,16 @@ exports.getAssetSummary = async (req, res) => {
 
         if (!asset) {
             return res.status(404).json({ message: 'Asset not found' });
+        }
+        // A serial whose product link is broken: the Product Master product of its code, as the Serial No
+        // Transfer list shows it, so the ticket form has the same product (client, 2026-12-29).
+        if ((!asset.productId || !isValidObjectId(asset.productId._id || asset.productId)) && asset.productCode) {
+            const byCode = await Product.findOne({ companyId, productCode: exactKeyRegex(asset.productCode) })
+                .setOptions({ bypassTenant: true })
+                .select(`productName productCode description basePrice mrp catalogType ${MGR_KEYS.join(' ')}`)
+                .populate(MGR_KEYS.map((key) => ({ path: key, select: 'code description', options: { bypassTenant: true } })))
+                .lean();
+            if (byCode) asset.productId = byCode;
         }
         const ticketBranch = otherBranch ? await serialTicketBranch(req.user, asset) : null;
         // The serial's own records, wherever they are, for a serial of another branch.

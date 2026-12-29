@@ -1,5 +1,6 @@
 const mongoose = require('mongoose');
 const ComplaintType = require('../models/ComplaintType');
+const { categoryOfDetail } = require('../config/complaintCategories');
 
 // CSM Config > Complaint Types: each Type of Complaint and, added one at a time, its Details of
 // Complaint, for the ticket forms. Each detail is changed on its own, so two people working on the
@@ -54,7 +55,8 @@ exports.getAll = async (req, res) => {
             .select('name details status sortOrder')
             .sort({ sortOrder: 1, createdAt: 1 })
             .lean();
-        return res.json(types);
+        // The Category the ticket forms select for each detail, in the order of `details`.
+        return res.json(types.map((type) => ({ ...type, detailCategories: (type.details || []).map((detail) => categoryOfDetail(detail, type.name)) })));
     } catch (error) {
         return fail(res, error, 'Failed to load complaint types');
     }

@@ -654,6 +654,50 @@ const loadSerial = async (assetId, access = null, scope = null) => {
     };
 };
 
+// The tickets raised for a serial, newest first (client, 2026-12-29): those of the serial itself,
+// whichever branch they were raised in.
+const ticketsOfSerial = async (asset, companyId) => {
+    const Ticket = require('../models/Ticket');
+    const number = cleanText(asset.serialNumber);
+    const tickets = await Ticket.find({
+        companyId,
+        $or: [{ assetId: asset._id }, ...(number ? [{ assetId: null, serialNumber: exactKeyRegex(number) }] : [])]
+    })
+        .setOptions(ANY_BRANCH)
+        .select('ticketNo issueTitle status priorityId assignedEngineerId createdBy createdAt closedAt resolvedAt')
+        .populate({ path: 'priorityId', select: 'name', options: { bypassTenant: true } })
+        .populate({ path: 'assignedEngineerId', select: 'name', options: { bypassTenant: true } })
+        .populate({ path: 'createdBy', select: 'name', options: { bypassTenant: true } })
+        .sort({ createdAt: -1, _id: -1 })
+        .limit(200)
+        .lean();
+    return tickets.map((ticket) => ({
+        _id: ticket._id,
+        ticketNo: ticket.ticketNo,
+        subject: ticket.issueTitle || '',
+        status: ticket.status || '',
+        priority: ticket.priorityId?.name || '',
+        assignedTo: ticket.assignedEngineerId?.name || '',
+        raisedBy: ticket.createdBy?.name || '',
+        raisedAt: ticket.createdAt,
+        closedAt: ticket.closedAt || ticket.resolvedAt || null
+    }));
+};
+
+/** GET /api/serial-transfers/serials/:assetId/tickets */
+exports.listSerialTickets = async (req, res) => {
+    try {
+        if (!mongoose.Types.ObjectId.isValid(req.params.assetId)) throw httpError(400, 'Invalid serial record');
+        const asset = await scopedSerial(await myBranchesScope(req), req.params.assetId, await mgrAccessCondition(req))
+            .select('serialNumber')
+            .lean();
+        if (!asset) throw httpError(404, 'Serial number not found');
+        return res.json({ data: await ticketsOfSerial(asset, req.user.companyId) });
+    } catch (error) {
+        return sendError(res, error, 'Failed to load the tickets of the serial number');
+    }
+};
+
 // The serial a customer transfer or past entry is saved for, of any status, within `access`.
 const loadTransferSerial = async (assetId, access = null, scope = null) => {
     const asset = await scopedSerial(scope || await serialBranchScope(), assetId, access).populate(customerPopulate).lean();
