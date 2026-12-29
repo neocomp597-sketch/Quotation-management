@@ -4,7 +4,7 @@ const { sendTicketAssignedEmail } = require('../utils/ticketAssignedEmail');
 const Ticket = require('../models/Ticket');
 const Counter = require('../models/Counter');
 const AMC = require('../models/AMC');
-const { getTicketMgrCondition, getVisibleTicketsFilter, getVisibleVisitsCondition } = require('./ticketController');
+const { getTicketMgrCondition, getVisibleTicketsFilter, getVisibleVisitsCondition, getOwnVisitsCondition } = require('./ticketController');
 
 // A ticket's customer and serial can belong to another branch than the visit list's.
 const CROSS_BRANCH = { bypassBranch: true };
@@ -140,6 +140,8 @@ exports.getVisits = async (req, res) => {
         if (req.query.ticketId) filter.ticketId = req.query.ticketId;
         if (req.query.engineerId) filter.engineerId = req.query.engineerId;
         if (req.query.status) filter.status = req.query.status;
+        // The Service Visits screen: only the visits the user is the engineer of, whatever the role.
+        if (req.query.scope === 'self') filter.$and = [await getOwnVisitsCondition(req.user)];
 
         if (req.query.customerId) {
             const customerTickets = await Ticket.find({ customerId: req.query.customerId, companyId }).select('_id').lean();

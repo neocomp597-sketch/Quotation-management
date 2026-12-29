@@ -503,23 +503,34 @@ const loadHierarchyUserAndStaffIds = async (user) => {
     };
 };
 
+/** The engineer records of a login: by its email, or by its employee (their emails can differ). */
+const engineerIdsOfPerson = async (companyId, { email, employeeProfileId } = {}) => {
+    const mail = String(email || '').toLowerCase().trim();
+    const engineerOf = [
+        ...(mail ? [{ email: mail }] : []),
+        ...(employeeProfileId ? [{ employeeId: employeeProfileId }] : [])
+    ];
+    if (!engineerOf.length) return [];
+    const Engineer = require('../models/Engineer');
+    const engineers = await Engineer.find({ companyId, $or: engineerOf }).select('_id').lean();
+    return engineers.map(e => e._id);
+};
+const ownEngineerIds = async (user) => {
+    const person = await User.findOne({ _id: user?.id || user?._id, companyId: user?.companyId }).select('email employeeProfileId').lean();
+    return engineerIdsOfPerson(user?.companyId, { email: person?.email || user?.email, employeeProfileId: person?.employeeProfileId });
+};
+
 /** A user's own tickets: raised by them, or assigned to their engineer or salesperson record. */
 const personTicketConditions = async (companyId, userId) => {
     const person = await User.findOne({ _id: userId, companyId }).select('email employeeProfileId').lean();
     const email = String(person?.email || '').toLowerCase().trim();
-    const Engineer = require('../models/Engineer');
     const Salesperson = require('../models/Salesperson');
-    const engineerOf = [
-        ...(email ? [{ email }] : []),
-        ...(person?.employeeProfileId ? [{ employeeId: person.employeeProfileId }] : [])
-    ];
-    const [engineers, salespeople] = await Promise.all([
-        engineerOf.length ? Engineer.find({ companyId, $or: engineerOf }).select('_id').lean() : [],
+    const [ids, salespeople] = await Promise.all([
+        engineerIdsOfPerson(companyId, person || {}),
         email ? Salesperson.find({ companyId, email }).select('_id').lean() : []
     ]);
     const conditions = [{ createdBy: new mongoose.Types.ObjectId(userId) }];
-    if (engineers.length) {
-        const ids = engineers.map(e => e._id);
+    if (ids.length) {
         conditions.push({ assignedEngineerId: { $in: ids } }, { assignedEngineerIds: { $in: ids } });
     }
     if (salespeople.length) conditions.push({ assignedSalespersonId: { $in: salespeople.map(sp => sp._id) } });
@@ -606,7 +617,13 @@ exports.getVisibleTicketsFilter = async (user) => (
 );
 
 /**
- * The service visits the user sees (Service Visits, Visit Planner, a visit's check-in, check-out
+ * The visits the user is the engineer of: all that the Service Visits screen lists, for admins and
+ * managers too (client, 2026-12-29: a senior saw the whole team's visits there).
+ */
+exports.getOwnVisitsCondition = async (user) => ({ engineerId: { $in: await ownEngineerIds(user) } });
+
+/**
+ * The service visits the user may open (a ticket's visits, the dashboards, Visit Planner, a visit's check-in, check-out
  * and reschedule): null for admins and managers (every visit of the branch), otherwise the visits of
  * the tickets they see in the register (raised by or assigned to them or anyone reporting to them),
  * and the visits whose engineer is they or one of their team (client, 2026-12-16: an employee saw
@@ -614,11 +631,13 @@ exports.getVisibleTicketsFilter = async (user) => (
  */
 exports.getVisibleVisitsCondition = async (user) => {
     if (isAdminOrManagerUser(user)) return null;
-    const hierarchyInfo = await getHierarchyUserAndStaffIds(user);
+    const [hierarchyInfo, ownIds] = await Promise.all([getHierarchyUserAndStaffIds(user), ownEngineerIds(user)]);
     const ticketIds = await Ticket.find({ companyId: user?.companyId, ...hierarchyTicketCondition(hierarchyInfo) })
         .setOptions(CROSS_BRANCH)
         .distinct('_id');
-    const engineerIds = [...hierarchyInfo.selfEngineerIds, ...hierarchyInfo.teamEngineerIds];
+    const engineerIds = [...new Map(
+        [...hierarchyInfo.selfEngineerIds, ...ownIds, ...hierarchyInfo.teamEngineerIds].map((id) => [String(id), id])
+    ).values()];
     return {
         $or: [
             { ticketId: { $in: ticketIds } },
@@ -759,10 +778,36 @@ const statusCondition = (raw) => {
 };
 exports.statusCondition = statusCondition;
 
+/**
+ * The Date filter of the register (?createdFrom= and ?createdTo=, YYYY-MM-DD; client, 2026-12-29):
+ * tickets raised from the start of the first day to the end of the last, in India. null when neither
+ * is given, { error } for a date that does not exist.
+ */
+const createdDateCondition = ({ createdFrom, createdTo } = {}) => {
+    const startOf = (value) => {
+        const text = String(value || '').trim();
+        if (!text) return null;
+        const day = /^\d{4}-\d{2}-\d{2}$/.test(text) ? new Date(`${text}T00:00:00.000Z`) : new Date(NaN);
+        if (Number.isNaN(day.getTime()) || day.toISOString().slice(0, 10) !== text) return undefined;
+        return new Date(`${text}T00:00:00.000+05:30`);
+    };
+    const from = startOf(createdFrom);
+    const to = startOf(createdTo);
+    if (from === undefined || to === undefined) return { error: 'Select a valid date.' };
+    if (from && to && from > to) return { error: 'From date cannot be later than To date.' };
+    if (!from && !to) return null;
+    return {
+        condition: { createdAt: { ...(from ? { $gte: from } : {}), ...(to ? { $lt: new Date(to.getTime() + 86400000) } : {}) } }
+    };
+};
+exports.createdDateCondition = createdDateCondition;
+
 const listTickets = async (req, res) => {
     try {
         const companyId = req.user?.companyId;
         const filter = { companyId };
+        const createdDates = createdDateCondition(req.query);
+        if (createdDates?.error) return res.status(400).json({ message: createdDates.error });
 
         if (req.query.customerId) filter.customerId = req.query.customerId;
         const pickedStatus = statusCondition(req.query.status);
@@ -821,6 +866,7 @@ const listTickets = async (req, res) => {
         if (pickedStatus?.$or) andConditions.push(pickedStatus);
         if (mgrCondition) andConditions.push(mgrCondition);
         if (mgr1Condition) andConditions.push(mgr1Condition);
+        if (createdDates) andConditions.push(createdDates.condition);
 
         // Cascading Reporting Hierarchy & Ticket Visibility Filter
         const tab = (req.query.tab || '').toLowerCase().trim();

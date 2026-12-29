@@ -128,3 +128,40 @@ test('the register applies several statuses, and the dashboard cards keep their 
     assert.deepEqual((await list({ unassigned: 'true' })).status, { $nin: ['Resolved', 'Closed', 'Cancelled'] });
     assert.deepEqual((await list({ unassigned: 'true', status: 'Open,Assigned' })).status, { $in: ['Open', 'Assigned'] });
 });
+
+// Service Visits screen (client, 2026-12-29): own visits only, for admins and managers too.
+test('?scope=self lists only the visits the user is the engineer of, whatever the role', async () => {
+    for (const role of ['admin', 'manager']) {
+        db.reset();
+        const res = makeRes();
+        await visitController.getVisits(req(role, { query: { scope: 'self' } }), res);
+        assert.equal(res.statusCode, 200, JSON.stringify(res.body));
+        const { $and } = db.queries('ServiceVisit', 'find')[0].getFilter();
+        assert.equal($and.length, 1);
+        assert.deepEqual(ids($and[0].engineerId.$in), ids([ownEngineerId]), 'not the junior\'s');
+    }
+    db.reset();
+    await visitController.getVisits(req('employee', { query: { scope: 'self' } }), makeRes());
+    const { $and } = db.queries('ServiceVisit', 'find')[0].getFilter();
+    assert.deepEqual(ids($and[0].engineerId.$in), ids([ownEngineerId]));
+    assert.ok($and[1].$or, 'within what the employee may open');
+});
+
+test('Date filter of the register: whole Indian days, wrong dates refused', async () => {
+    const { createdDateCondition } = ticketController;
+    assert.equal(createdDateCondition({}), null);
+    assert.deepEqual(createdDateCondition({ createdFrom: '2026-12-01', createdTo: '2026-12-01' }).condition, {
+        createdAt: { $gte: new Date('2026-11-30T18:30:00.000Z'), $lt: new Date('2026-12-01T18:30:00.000Z') }
+    });
+    assert.deepEqual(createdDateCondition({ createdTo: '2026-12-31' }).condition, { createdAt: { $lt: new Date('2026-12-31T18:30:00.000Z') } });
+    for (const query of [{ createdFrom: '2026-02-30' }, { createdFrom: 'x' }, { createdFrom: '2026-12-02', createdTo: '2026-12-01' }]) {
+        const res = makeRes();
+        await ticketController.getTickets({ user: user('admin'), query: { tab: 'all', ...query } }, res);
+        assert.equal(res.statusCode, 400);
+    }
+    db.reset();
+    await ticketController.getTickets({ user: user('admin'), query: { tab: 'all', createdFrom: '2026-12-01', status: 'Open' } }, makeRes());
+    const filter = db.queries('Ticket', 'find')[0].getFilter();
+    assert.equal(filter.status, 'Open');
+    assert.deepEqual(filter.$and.find((c) => c.createdAt).createdAt, { $gte: new Date('2026-11-30T18:30:00.000Z') });
+});
