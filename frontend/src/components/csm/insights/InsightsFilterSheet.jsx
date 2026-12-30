@@ -60,7 +60,7 @@ const TickRow = ({ checked, onClick, name, note, strong = false }) => (
 );
 
 /**
- * A searchable list with ticks for a long list of choices (engineers, MGR 1, complaint types). With
+ * A searchable list with ticks for a long list of choices (engineers, branches, complaint types). With
  * `allLabel`, its first row stands for all of them: ticked while nothing else is, as no choice filters nothing.
  */
 const CheckList = ({ items, selected, onToggle, placeholder, allLabel, onSelectAll }) => {
@@ -134,7 +134,6 @@ const InsightsFilterSheet = ({ onClose, options, value, onApply }) => {
             { id: NONE, name: 'No engineer (unassigned)' },
             ...(options?.engineers || []).map((engineer) => ({ ...engineer, note: engineer.inactive ? 'Inactive' : '' })),
         ],
-        mgr1Ids: (options?.mgr1 || []).map((mgr) => ({ id: mgr.id, name: mgr.code && mgr.code !== mgr.name ? `${mgr.name} (${mgr.code})` : mgr.name })),
     }), [options]);
 
     const toggle = (key) => (id) => setDraft((current) => ({
@@ -198,7 +197,6 @@ const InsightsFilterSheet = ({ onClose, options, value, onApply }) => {
 
                     {listSection('priorities', 'Priority')}
                     {listSection('branches', 'Branch', { many: true, placeholder: 'Search branches', allLabel: 'All branches' })}
-                    {listSection('mgr1Ids', 'Product group (MGR 1)', { many: true, placeholder: 'Search MGR 1' })}
                     {listSection('complaintTypes', 'Complaint type', { many: lists.complaintTypes.length > 10, placeholder: 'Search complaint types' })}
                     {listSection('departments', 'Department', { many: true, placeholder: 'Search departments', allLabel: 'All departments', onToggle: toggleDepartment })}
                     {listSection('engineers', 'Engineer', {
