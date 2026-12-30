@@ -1433,7 +1433,7 @@ const ServiceVisits = () => {
                                      {/* ADD PRODUCT PICTURE */}
                                      <div className="space-y-1.5">
                                          <label className="block text-[10px] font-black text-slate-500 uppercase tracking-widest">
-                                             ADD PRODUCT PICTURE
+                                             ADD PRODUCT PICTURE <span classname="text-red-600"> * Mandatory</span>
                                          </label>
                                          
                                          {productPhoto ? (
