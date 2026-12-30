@@ -535,6 +535,9 @@ export const serialTransferService = {
   // Customer Activity Log: ownership = Active (current owners) | Inactive (earlier owners).
   listActivity: (params = {}) => api.get("/serial-transfers/activity", { params }),
   exportActivity: (params = {}) => api.get("/serial-transfers/activity/export", { params, responseType: "blob" }),
+  // User Log: who did what to which serial number.
+  listUserLog: (params = {}) => api.get("/serial-transfers/user-log", { params, cache: false }),
+  exportUserLog: (params = {}) => api.get("/serial-transfers/user-log/export", { params, responseType: "blob", cache: false }),
   listBranchTransfers: (params = {}) => api.get("/serial-transfers/branch-transfers", { params }),
   createBranchTransfer: (data) => api.post("/serial-transfers/branch-transfers", data),
   getTransferBranches: () => api.get("/serial-transfers/branch-transfers/branches"),
