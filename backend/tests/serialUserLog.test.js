@@ -20,7 +20,8 @@ const moves = [{ _id: oid(), ...base, ...by, fromBranchName: 'ULARIA', toBranchN
 const edit = (action, oldValue, newValue, day) => ({ _id: oid(), action, entityId: assetId, userId, userName: 'Asha Patil', oldValue, newValue, timestamp: at(day) });
 const edits = [
     edit('ASSET_NO_UPDATED', { assetNo: '' }, { assetNo: 'A-7' }, '18'),
-    edit('WARRANTY_END_UPDATED', { warrantyEnd: null }, { warrantyEnd: null }, '19')
+    edit('WARRANTY_END_UPDATED', { warrantyEnd: null }, { warrantyEnd: null }, '19'),
+    edit('ATTRIBUTES_UPDATED', { attributes: [{ code: 'RAM', value: '8 GB' }, { code: 'Brand', value: '' }] }, { attributes: [{ code: 'RAM', value: '16 GB' }, { code: 'Brand', value: 'HP' }] }, '17')
 ];
 let assetInScope;
 
@@ -56,18 +57,19 @@ test('every action, newest first, with who did it and the branch the serial was 
     assert.deepEqual(res.body.data.map((row) => [row.action, row.branch]), [
         ['Transferred to New Co (from Old Co)', 'NASHIK'],
         ['Asset No changed from blank to A-7', 'NASHIK'],
+        ['RAM changed from 8 GB to 16 GB, Brand changed from blank to HP', 'NASHIK'],
         ['Branch transfer from ULARIA to NASHIK (BT-1)', 'ULARIA'],
         ['Assigned to Old Co', 'ULARIA']
     ]);
     const [row] = res.body.data;
     assert.deepEqual([row.updatedBy, row.serialNumber, row.userId, row.email], ['Asha Patil', 'SR-1', 'HO811', 'asha@x.test']);
-    assert.equal(res.body.pagination.total, 4, 'an edit that changed nothing is not counted');
+    assert.equal(res.body.pagination.total, 5, 'an edit that changed nothing is not counted');
 });
 
 test('pages go on where the last one ended', async () => {
-    const res = await log({ page: 2, limit: 3 });
+    const res = await log({ page: 2, limit: 4 });
     assert.deepEqual(res.body.data.map((row) => row.action), ['Assigned to Old Co']);
-    assert.deepEqual([res.body.pagination.total, res.body.pagination.pages], [4, 2]);
+    assert.deepEqual([res.body.pagination.total, res.body.pagination.pages], [5, 2]);
 });
 
 test("the invoice's own customer is not an action of the user", async () => {

@@ -635,6 +635,7 @@ const loadSerial = async (assetId, access = null, scope = null) => {
             _id: asset._id,
             serialNumber: asset.serialNumber,
             assetNo: asset.assetNo || '',
+            attributes: asset.attributes || [],
             productCode: product?.productCode || asset.productCode,
             productName: productDesc,
             productDescription: productDesc,
@@ -2408,8 +2409,11 @@ const recordReturnToStock = async (asset, customer, { returnDate, remarks = '', 
     }], { session });
 };
 
-// List helpers shared with the User Log (controllers/serialUserLogController.js).
-exports.listTools = { cleanText, httpError, sendError, getPagination, dateRange, listScope, recordScopeCondition, branchLabel };
+// Shared with the User Log and the attributes of a serial (serialUserLogController, serialAttributeController).
+exports.listTools = {
+    cleanText, httpError, sendError, getPagination, dateRange, listScope, recordScopeCondition, branchLabel,
+    scopedSerial, loadProductsByCode, pickProduct, loadSerial
+};
 
 // Employee asset steps shared with Own Assets (controllers/ownAssetController.js).
 exports.employeeAssetTools = {

@@ -526,6 +526,9 @@ export const serialTransferService = {
   exportSerials: (params = {}) => api.get("/serial-transfers/serials/export", { params, responseType: "blob" }),
   getSerial: (assetId) => api.get(`/serial-transfers/serials/${assetId}`),
   getSerialTickets: (assetId) => api.get(`/serial-transfers/serials/${assetId}/tickets`, { cache: false }),
+  // The serial's values of its product's Attribute Master fields.
+  getAttributes: (assetId) => api.get(`/serial-transfers/serials/${assetId}/attributes`, { cache: false }),
+  saveAttributes: (assetId, attributes) => api.put(`/serial-transfers/serials/${assetId}/attributes`, { attributes }),
   updateAssetNo: (assetId, assetNo) => api.put(`/serial-transfers/serials/${assetId}/asset-no`, { assetNo }),
   updateWarrantyEnd: (assetId, warrantyEnd) => api.put(`/serial-transfers/serials/${assetId}/warranty-end`, { warrantyEnd }),
   transfer: (assetId, data) => api.post(`/serial-transfers/serials/${assetId}/transfer`, data),

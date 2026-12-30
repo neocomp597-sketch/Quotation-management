@@ -15,6 +15,8 @@ const AssetSchema = new mongoose.Schema({
     serialNumberKey: { type: String, default: '' },
     // The client's own asset number, typed on Serial No Transfer: free text, nothing checks it.
     assetNo: { type: String, default: '' },
+    // The serial's own values of its product's Attribute Master fields (serialAttributeController).
+    attributes: { type: [{ _id: false, code: { type: String, required: true }, value: { type: String, required: true } }], default: undefined },
     status: {
         type: String,
         enum: ['IN_STOCK', 'ALLOCATED', 'SOLD', 'RETURNED', 'RETURN', 'SCRAPPED'],
