@@ -2408,6 +2408,9 @@ const recordReturnToStock = async (asset, customer, { returnDate, remarks = '', 
     }], { session });
 };
 
+// List helpers shared with the User Log (controllers/serialUserLogController.js).
+exports.listTools = { cleanText, httpError, sendError, getPagination, dateRange, listScope, recordScopeCondition, branchLabel };
+
 // Employee asset steps shared with Own Assets (controllers/ownAssetController.js).
 exports.employeeAssetTools = {
     ASSET_NO_MAX_LENGTH,

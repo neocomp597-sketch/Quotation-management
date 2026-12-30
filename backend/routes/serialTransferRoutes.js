@@ -1,6 +1,7 @@
 const express = require('express');
 const router = express.Router();
 const serialTransferController = require('../controllers/serialTransferController');
+const serialUserLogController = require('../controllers/serialUserLogController');
 const { protect } = require('../middlewares/authMiddleware');
 const { requirePermission } = require('../middlewares/permissionMiddleware');
 const { acrossBranches } = require('../utils/serialBranchAccess');
@@ -24,6 +25,9 @@ router.post('/serials/:assetId/past-entry', serialTransferController.addPastEntr
 router.get('/history', serialTransferController.listHistory);
 router.get('/activity', serialTransferController.listActivity);
 router.get('/activity/export', serialTransferController.exportActivity);
+// User Log: who did what to which serial number.
+router.get('/user-log', serialUserLogController.listUserLog);
+router.get('/user-log/export', serialUserLogController.exportUserLog);
 
 // Employee Master > Assign Asset / Asset Transfer (company items given to employees).
 router.get('/employees/assignable-assets', serialTransferController.searchAssignableAssets);

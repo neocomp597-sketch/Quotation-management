@@ -29,6 +29,7 @@ const TABS = [
     { key: 'history', label: 'Transfer History' },
     { key: 'activity', label: 'Customer Activity Log' },
     { key: 'branch', label: 'Branch Transfer' },
+    { key: 'userlog', label: 'User Log' },
 ];
 
 // Invoice Bulk Upload statuses, as its own list shows them. The Return filter also finds RETURNED.
@@ -2533,6 +2534,134 @@ const BranchTransferDetails = ({ transfer, onClose }) => {
     );
 };
 
+// User Log (client, 2026-12-30): who did what to which serial number, and when it was saved.
+const USER_LOG_ACTIONS = ['Transferred', 'Assigned', 'Returned', 'Past Entry', 'Branch Transfer', 'Asset No', 'Warranty End Date'];
+const UserLogTab = ({ onOpen }) => {
+    const [search, setSearch] = useStoredState('userLog.search', '');
+    const [action, setAction] = useStoredState('userLog.action', '');
+    const [page, setPage] = useStoredState('userLog.page', 1);
+    const [pageSize, setPageSize] = useStoredState('userLog.pageSize', LIST_PAGE_SIZE);
+    const [downloading, setDownloading] = useState(false);
+    const range = useDateRange('userLog');
+    const [filtersOpen, toggleFilters] = useFiltersOpen();
+    const debouncedSearch = useDebounced(search.trim());
+    const viewBranches = useViewBranches();
+    useFirstPageOnChange(viewBranches, setPage);
+
+    const filters = { search: debouncedSearch || undefined, action: action || undefined, ...range.params, branchIds: viewBranches };
+    const { rows, pagination, loading } = useList(serialTransferService.listUserLog, { ...filters, page, limit: pageSize }, !range.invalid);
+    const filtered = Boolean(debouncedSearch || action || range.fromDate || range.toDate);
+    const emptyText = range.invalid ? 'Correct the date range to see results.'
+        : filtered ? 'No user activity matches.' : 'No user activity recorded yet.';
+
+    const download = async () => {
+        setDownloading(true);
+        try {
+            const res = await serialTransferService.exportUserLog(filters);
+            const fileName = /filename="([^"]+)"/.exec(res.headers?.['content-disposition'] || '')?.[1] || 'Serial_No_Transfer_User_Log.xlsx';
+            saveBlob(res.data, fileName);
+            toast.success(`${fileName} downloaded`);
+        } catch (err) {
+            toast.error(await blobErrorMessage(err, 'Could not download the Excel file.'));
+        } finally {
+            setDownloading(false);
+        }
+    };
+
+    return (
+        <>
+            <div className="serial-filter-bar p-4 border-b border-slate-100 bg-slate-50 flex flex-wrap items-center gap-3">
+                <div className="serial-filter-wide relative w-full max-w-md">
+                    <MdSearch className="absolute left-4 top-1/2 -translate-y-1/2 text-slate-400" size={20} />
+                    <input
+                        type="text"
+                        value={search}
+                        onChange={(e) => { setSearch(e.target.value); setPage(1); }}
+                        onPaste={pasteEmailList((value) => { setSearch(value); setPage(1); })}
+                        title={EMAIL_SEARCH_HINT}
+                        placeholder="Search serial no, user name, user ID or email IDs"
+                        aria-label="Search the user log"
+                        className={`${inputClass} pl-11`}
+                    />
+                </div>
+                <FiltersButton open={filtersOpen} onToggle={toggleFilters} active={[viewBranches, action].filter(Boolean).length + datesInUse(range)} />
+                <button
+                    type="button"
+                    onClick={download}
+                    disabled={downloading || loading || range.invalid || !pagination.total}
+                    className="inline-flex items-center gap-2 rounded-2xl bg-primary-600 px-5 py-3 text-xs font-black uppercase tracking-widest text-white hover:bg-primary-700 disabled:opacity-50"
+                >
+                    <MdFileDownload size={18} /> {downloading ? 'Downloading...' : 'Download Excel'}
+                </button>
+                {filtersOpen && (
+                    <>
+                        <ViewBranchFilter />
+                        <select value={action} onChange={(e) => { setAction(e.target.value); setPage(1); }} aria-label="Filter by action" className={selectClass}>
+                            <option value="">All actions</option>
+                            {USER_LOG_ACTIONS.map((name) => <option key={name} value={name}>{name}</option>)}
+                        </select>
+                        <DateRangeFilter range={range} field="Action Date" onChange={() => setPage(1)} />
+                    </>
+                )}
+                {!filtersOpen && range.invalid && <p className="w-full text-xs font-semibold text-rose-600">From Date cannot be later than To Date.</p>}
+            </div>
+            <div className="p-3 md:p-6">
+                {loading ? <Spinner /> : (
+                    <>
+                        <TotalCountBar pagination={pagination} shown={rows.length} noun="log entries" filtered={filtered} />
+                        <MobileCardList>
+                            {rows.map((row) => (
+                                <MobileCard key={row._id} onClick={() => onOpen(row.assetId)}>
+                                    <MobileCardHead title={row.serialNumber} subtitle={formatDateTime(row.date)} />
+                                    <MobileFields>
+                                        <MobileField label="Action" wide>{row.action}</MobileField>
+                                        <MobileField label="Updated By">{row.updatedBy || '-'}</MobileField>
+                                        <MobileField label="User ID">{row.userId || '-'}</MobileField>
+                                        <MobileField label="Email" wide>{row.email || '-'}</MobileField>
+                                        <MobileField label="Branch" wide>{row.branch || '-'}</MobileField>
+                                    </MobileFields>
+                                </MobileCard>
+                            ))}
+                            {!rows.length && <MobileEmpty>{emptyText}</MobileEmpty>}
+                        </MobileCardList>
+                        <div className="serial-desktop-table sticky-head-table overflow-x-auto">
+                            <table className="serial-list-compact w-full text-left border-collapse">
+                                <thead>
+                                    <tr className="bg-slate-50">
+                                        {['Date', 'Updated By (Name)', 'Branch', 'Sr. No.', 'User ID', 'Email', 'Action'].map((label) => (
+                                            <th key={label} className={thClass}>{label}</th>
+                                        ))}
+                                    </tr>
+                                </thead>
+                                <tbody>
+                                    {rows.map((row) => (
+                                        <tr key={row._id} onClick={() => onOpen(row.assetId)} className="cursor-pointer border-b last:border-0 border-slate-50 hover:bg-slate-50/50 transition-colors text-sm">
+                                            <td className="p-4 text-slate-500 whitespace-nowrap">{formatDateTime(row.date)}</td>
+                                            <td className="p-4 font-bold text-slate-700">{row.updatedBy || '-'}</td>
+                                            <td className="p-4 text-slate-600">{row.branch || '-'}</td>
+                                            <td className="p-4 font-bold text-slate-800 whitespace-nowrap">{row.serialNumber}</td>
+                                            <td className="p-4 text-slate-600 whitespace-nowrap">{row.userId || '-'}</td>
+                                            <td className="p-4 text-slate-600 break-all">{row.email || '-'}</td>
+                                            <td className="p-4 text-slate-600 min-w-[14rem]">{row.action}</td>
+                                        </tr>
+                                    ))}
+                                    {!rows.length && (
+                                        <tr>
+                                            <td colSpan={7} className="p-8 text-center text-slate-400 text-sm font-medium">{emptyText}</td>
+                                        </tr>
+                                    )}
+                                </tbody>
+                            </table>
+                        </div>
+                        <PaginationControls pagination={pagination} onPageChange={setPage}
+                            pageSizeOptions={PAGE_SIZE_OPTIONS} onPageSizeChange={(size) => { setPageSize(size); setPage(1); }} />
+                    </>
+                )}
+            </div>
+        </>
+    );
+};
+
 const SerialNoTransfer = () => {
     // The branches shown, as in Invoice Bulk Upload: one or several of the user's branches.
     const { param: viewBranchParam, ...branchPicker } = useStoredViewBranches('snt:viewBranches');
@@ -2568,6 +2697,7 @@ const SerialNoTransfer = () => {
                         {tab === 'history' && <HistoryTab onOpen={openSerial} />}
                         {tab === 'activity' && <ActivityTab onOpen={openSerial} />}
                         {tab === 'branch' && <BranchTransferTab />}
+                        {tab === 'userlog' && <UserLogTab onOpen={openSerial} />}
                     </ViewBranchPickerContext.Provider>
                 </ViewBranchesContext.Provider>
             </div>
