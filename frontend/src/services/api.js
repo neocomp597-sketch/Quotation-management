@@ -526,6 +526,9 @@ export const serialTransferService = {
   exportSerials: (params = {}) => api.get("/serial-transfers/serials/export", { params, responseType: "blob" }),
   getSerial: (assetId) => api.get(`/serial-transfers/serials/${assetId}`),
   getSerialTickets: (assetId) => api.get(`/serial-transfers/serials/${assetId}/tickets`, { cache: false }),
+  // The serial's values of its product's Attribute Master fields.
+  getAttributes: (assetId) => api.get(`/serial-transfers/serials/${assetId}/attributes`, { cache: false }),
+  saveAttributes: (assetId, attributes) => api.put(`/serial-transfers/serials/${assetId}/attributes`, { attributes }),
   updateAssetNo: (assetId, assetNo) => api.put(`/serial-transfers/serials/${assetId}/asset-no`, { assetNo }),
   updateWarrantyEnd: (assetId, warrantyEnd) => api.put(`/serial-transfers/serials/${assetId}/warranty-end`, { warrantyEnd }),
   transfer: (assetId, data) => api.post(`/serial-transfers/serials/${assetId}/transfer`, data),
@@ -555,6 +558,7 @@ export const serialTransferService = {
 // MGR Asset Dashboard: serial counts per product, each product with its MGR 1-5.
 export const assetDashboardService = {
   mgrSummary: (params = {}) => api.get('/asset-dashboard/mgr', { params, cache: false }),
+  mgrSerials: (params = {}) => api.get('/asset-dashboard/mgr/serials', { params, cache: false }),
 };
 
 // Own Assets: company items held by the user (mine), their manager (manager) and their team (team).

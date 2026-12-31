@@ -38,6 +38,8 @@ const UserSchema = new mongoose.Schema({
     status: { type: Boolean, default: true },
     isActive: { type: Boolean, default: true },
     personalNote: { type: String, default: '' },
+    // Photo of a login without an Employee Master record (My Profile); the others keep theirs there.
+    photo: { type: String, default: '', select: false },
     // Sidebar Favourites: the menu paths the user starred, in the order they were added.
     favouriteMenus: { type: [String], default: [] },
     companyId: {
@@ -63,11 +65,11 @@ const UserSchema = new mongoose.Schema({
 });
 
 // Signing in, the branch picked in the header, a forgotten-password request, the personal
-// notepad and the sidebar Favourites write to this document on every use, but none of them
+// notepad, the profile photo and the sidebar Favourites write to this document on every use, but none of them
 // change the user record.
 const NOT_A_MODIFICATION = new Set([
     'refreshSessions', 'refreshTokenHash', 'refreshTokenExpiresAt', 'tokenVersion',
-    'activeBranchId', 'resetPasswordToken', 'resetPasswordExpires', 'personalNote', 'favouriteMenus', '__v',
+    'activeBranchId', 'resetPasswordToken', 'resetPasswordExpires', 'personalNote', 'photo', 'favouriteMenus', '__v',
 ]);
 const changesUserRecord = (paths) => paths.some((path) => !NOT_A_MODIFICATION.has(path.split('.')[0]));
 

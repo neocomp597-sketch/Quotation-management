@@ -22,11 +22,12 @@ const { cleanText, httpError, sendError, getPagination, dateRange, listScope, re
  *   SerialTransfer        transfer, assign, return, past entry. The "Sold" / "Allocated" record is left
  *                         out: it is the invoice's customer, copied by the system at the first change.
  *   SerialBranchTransfer  branch transfer
- *   AuditLog              Asset No and Warranty End Date edits
+ *   AuditLog              Asset No, Warranty End Date and Attributes edits
  * The date is when the action was saved, not the transfer date the user entered.
  */
 const RECORD_ACTIONS = ['Transferred', 'Assigned', 'Returned', 'Past Entry'];
-const AUDIT_ACTIONS = { 'Asset No': 'ASSET_NO_UPDATED', 'Warranty End Date': 'WARRANTY_END_UPDATED' };
+const AUDIT_ACTIONS = { 'Asset No': 'ASSET_NO_UPDATED', 'Warranty End Date': 'WARRANTY_END_UPDATED', Attributes: 'ATTRIBUTES_UPDATED' };
+const AUDIT_TYPES = Object.fromEntries(Object.entries(AUDIT_ACTIONS).map(([type, action]) => [action, type]));
 const BRANCH_ACTION = 'Branch Transfer';
 const ACTIONS = [...RECORD_ACTIONS, BRANCH_ACTION, ...Object.keys(AUDIT_ACTIONS)];
 
@@ -53,10 +54,16 @@ const recordText = (record) => {
     return `${record.entryType} to ${to}${from ? ` (from ${from})` : ''}`;
 };
 
+// The words of an edit, or '' when it changed nothing.
 const auditText = (log) => {
-    const isAssetNo = log.action === AUDIT_ACTIONS['Asset No'];
-    const shown = (value) => (isAssetNo ? value?.assetNo || 'blank' : formatDate(value?.warrantyEnd, 'blank'));
-    return { from: shown(log.oldValue), to: shown(log.newValue), label: isAssetNo ? 'Asset No' : 'Warranty End Date' };
+    const change = (label, from, to) => (from === to ? '' : `${label} changed from ${from} to ${to}`);
+    if (log.action === AUDIT_ACTIONS.Attributes) {
+        const before = new Map((log.oldValue?.attributes || []).map((item) => [item.code, item.value]));
+        return (log.newValue?.attributes || [])
+            .map((item) => change(item.code, before.get(item.code) || 'blank', item.value || 'blank')).filter(Boolean).join(', ');
+    }
+    if (log.action === AUDIT_ACTIONS['Asset No']) return change('Asset No', log.oldValue?.assetNo || 'blank', log.newValue?.assetNo || 'blank');
+    return change('Warranty End Date', formatDate(log.oldValue?.warrantyEnd, 'blank'), formatDate(log.newValue?.warrantyEnd, 'blank'));
 };
 
 /** Edits of the serials in scope. These are few, so they are read whole and filtered by serial here. */
@@ -72,12 +79,12 @@ const auditRows = async ({ names, range, search, scope, access, companyId }) => 
     const users = new Set((search?.userIds || []).map(String));
     return logs.flatMap((log) => {
         const asset = assetById.get(key(log.entityId));
-        const { from, to, label } = auditText(log);
-        if (!asset || from === to) return [];
+        const action = auditText(log);
+        if (!asset || !action) return [];
         if (search && !search.pattern.test(asset.serialNumber) && !search.pattern.test(log.userName || '') && !users.has(key(log.userId))) return [];
         return [{
             _id: log._id, at: log.timestamp, assetId: asset._id, serialNumber: asset.serialNumber, branchId: asset.branchId,
-            userId: log.userId, userName: log.userName, type: label, action: `${label} changed from ${from} to ${to}`
+            userId: log.userId, userName: log.userName, type: AUDIT_TYPES[log.action], action
         }];
     });
 };

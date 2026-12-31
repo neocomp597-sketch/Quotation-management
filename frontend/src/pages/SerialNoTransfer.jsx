@@ -5,6 +5,7 @@ import { toast } from 'react-toastify';
 import { serialTransferService, customerService, csmService, mgrService } from '../services/api';
 import AssetActivityLog from '../components/AssetActivityLog';
 import SerialTickets from '../components/SerialTickets';
+import SerialAttributes from '../components/SerialAttributes';
 import MgrAccessNotice from '../components/MgrAccessNotice';
 import PaginationControls from '../components/PaginationControls';
 import Modal from '../components/Modal';
@@ -1577,6 +1578,13 @@ export const SerialNoDetails = ({ transfer = false }) => {
                                         </span>
                                     </InfoRow>
                                 )}
+                                <SerialAttributes
+                                    assetId={assetId}
+                                    serialNumber={data.asset.serialNumber}
+                                    values={data.asset.attributes || []}
+                                    canEdit={canModify}
+                                    onSaved={(updated) => setResult({ id: assetId, data: updated, error: '' })}
+                                />
                                 {!canTakeCustomer(status) && (
                                     <p className="md:col-span-2 rounded-2xl border border-rose-100 bg-rose-50 px-4 py-3 text-sm font-semibold text-rose-700">
                                         This serial number is scrapped. Its customer history is kept, but it cannot be assigned or transferred to a customer.
@@ -2535,7 +2543,7 @@ const BranchTransferDetails = ({ transfer, onClose }) => {
 };
 
 // User Log (client, 2026-12-30): who did what to which serial number, and when it was saved.
-const USER_LOG_ACTIONS = ['Transferred', 'Assigned', 'Returned', 'Past Entry', 'Branch Transfer', 'Asset No', 'Warranty End Date'];
+const USER_LOG_ACTIONS = ['Transferred', 'Assigned', 'Returned', 'Past Entry', 'Branch Transfer', 'Asset No', 'Warranty End Date', 'Attributes'];
 const UserLogTab = ({ onOpen }) => {
     const [search, setSearch] = useStoredState('userLog.search', '');
     const [action, setAction] = useStoredState('userLog.action', '');

@@ -462,7 +462,8 @@ const MyProfile = () => {
         setSavingPhoto(true);
         try {
             const res = await myProfileService.setPhoto(photo);
-            setProfile((prev) => ({ ...prev, employee: { ...prev.employee, photo: res.data.photo } }));
+            setProfile((prev) => ({ ...prev, photo: res.data.photo }));
+            window.dispatchEvent(new CustomEvent('onProfilePhotoChange', { detail: res.data.photo })); // the header's picture
             toast.success(res.data.message);
         } catch (error) {
             toast.error(errorOf(error, 'Could not save your photo'));
@@ -489,24 +490,22 @@ const MyProfile = () => {
         <div className="max-w-5xl mx-auto space-y-5">
             <div className="flex flex-wrap items-center gap-4">
                 <div className="w-20 h-20 rounded-full overflow-hidden bg-primary-600 text-white flex items-center justify-center text-2xl font-black shrink-0">
-                    {employee?.photo ? <img src={employee.photo} alt="Profile" className="w-full h-full object-cover" /> : initialsOf(displayName)}
+                    {profile.photo ? <img src={profile.photo} alt="Profile" className="w-full h-full object-cover" /> : initialsOf(displayName)}
                 </div>
                 <div className="min-w-0">
                     <h1 className="text-2xl font-black text-slate-900 dark:text-slate-100">{displayName}</h1>
                     {subtitle && <p className="text-sm font-semibold text-slate-500">{subtitle}</p>}
-                    {employee && (
-                        <div className="mt-2 flex flex-wrap gap-2">
-                            <button type="button" disabled={savingPhoto} onClick={() => photoRef.current?.click()}
-                                className="inline-flex items-center gap-1 px-3 py-1 rounded-lg border border-primary-300 text-primary-700 text-xs font-bold hover:bg-primary-50 disabled:opacity-50">
-                                <MdPhotoCamera size={14} /> {employee.photo ? 'Change photo' : 'Add photo'}
-                            </button>
-                            {employee.photo && (
-                                <button type="button" disabled={savingPhoto} onClick={() => savePhoto('')}
-                                    className="px-3 py-1 rounded-lg border border-rose-300 text-rose-600 text-xs font-bold hover:bg-rose-50 disabled:opacity-50">Remove photo</button>
-                            )}
-                            <input ref={photoRef} type="file" accept="image/*" hidden onChange={choosePhoto} />
-                        </div>
-                    )}
+                    <div className="mt-2 flex flex-wrap gap-2">
+                        <button type="button" disabled={savingPhoto} onClick={() => photoRef.current?.click()}
+                            className="inline-flex items-center gap-1 px-3 py-1 rounded-lg border border-primary-300 text-primary-700 text-xs font-bold hover:bg-primary-50 disabled:opacity-50">
+                            <MdPhotoCamera size={14} /> {profile.photo ? 'Change photo' : 'Add photo'}
+                        </button>
+                        {profile.photo && (
+                            <button type="button" disabled={savingPhoto} onClick={() => savePhoto('')}
+                                className="px-3 py-1 rounded-lg border border-rose-300 text-rose-600 text-xs font-bold hover:bg-rose-50 disabled:opacity-50">Remove photo</button>
+                        )}
+                        <input ref={photoRef} type="file" accept="image/*" hidden onChange={choosePhoto} />
+                    </div>
                 </div>
             </div>
 
