@@ -1,7 +1,7 @@
 import React, { useState, useRef, useEffect, useMemo } from 'react';
 import { MdPerson, MdSearch, MdNotifications, MdLogout, MdMenu, MdSettings, MdHelpOutline, MdCheck, MdInfoOutline, MdWbSunny, MdNightsStay, MdSync, MdExpandMore, MdExpandLess, MdStickyNote2 } from 'react-icons/md';
 import { useNavigate, Link } from 'react-router-dom';
-import { notificationService, systemUpdateService, enquiryService } from '../services/api';
+import { notificationService, systemUpdateService, enquiryService, myProfileService } from '../services/api';
 import { toast } from 'react-toastify';
 import { useAuth } from '../context/AuthContext';
 import { rememberAnalyticsBranch } from '../hooks/useCSMDashboardFilters';
@@ -402,6 +402,25 @@ const Header = ({ sidebarOpen, toggleSidebar }) => {
     const [isBranchDropdownOpen, setIsBranchDropdownOpen] = useState(false);
     const [isInfoModalOpen, setIsInfoModalOpen] = useState(false);
     const [mustChangePasswordModal, setMustChangePasswordModal] = useState(false);
+
+    // The user's own photo (My Profile), changed here as soon as it is changed there.
+    const [photo, setPhoto] = useState('');
+    const userId = user?.id || user?._id;
+    useEffect(() => {
+        let current = true;
+        setPhoto('');
+        if (userId) {
+            myProfileService.get()
+                .then((res) => { if (current) setPhoto(res.data?.photo || ''); })
+                .catch(() => { }); // the initial is shown instead
+        }
+        const onChange = (event) => { current = false; setPhoto(event.detail || ''); };
+        window.addEventListener('onProfilePhotoChange', onChange);
+        return () => {
+            current = false;
+            window.removeEventListener('onProfilePhotoChange', onChange);
+        };
+    }, [userId]);
 
     useEffect(() => {
         if (user?.mustChangePassword) {
@@ -970,8 +989,8 @@ const Header = ({ sidebarOpen, toggleSidebar }) => {
                                     <p className="text-[10px] font-bold text-slate-400 uppercase tracking-widest mt-1">{user?.role || 'User'}</p>
                                 </div>
                                 <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-slate-100 to-slate-200 dark:from-slate-700 dark:to-slate-800 flex items-center justify-center shadow-sm overflow-hidden ring-1 ring-slate-200 dark:ring-slate-700 ring-offset-2 hover:ring-primary-600 transition-all">
-                                    {user?.avatar ? (
-                                        <img src={user.avatar} alt="Avatar" className="w-full h-full object-cover" />
+                                    {photo ? (
+                                        <img src={photo} alt="Profile" className="w-full h-full object-cover" />
                                     ) : (
                                         <span className="text-slate-600 dark:text-slate-200 font-bold text-sm">{user?.name?.charAt(0) || 'U'}</span>
                                     )}

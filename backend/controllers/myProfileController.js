@@ -112,8 +112,10 @@ exports.getProfile = async (req, res) => {
                 secondaryReportingTo: populated.secondaryReportingTo ? nameOf(populated.secondaryReportingTo) : '',
             };
         }
+        const login = employee ? null : await User.findById(req.user.id).select('+photo').lean();
         res.json({
             user: { name: req.user.name, email: req.user.email, role: req.user.role },
+            photo: (employee ? details.photo : login?.photo) || '',
             employee: details,
         });
     } catch (error) {
@@ -121,16 +123,20 @@ exports.getProfile = async (req, res) => {
     }
 };
 
-/** PUT /photo { photo }: a JPEG/PNG/WebP data URL, or '' to remove it. */
+/**
+ * PUT /photo { photo }: a JPEG/PNG/WebP data URL, or '' to remove it. Kept on the employee record, or on
+ * the login when it has none (the admin logins).
+ */
 exports.setPhoto = async (req, res) => {
     try {
-        const employee = await myEmployee(req);
+        const employee = await myEmployee(req, { required: false });
         const photo = String(req.body?.photo ?? '');
         if (photo && !/^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(photo)) {
             throw httpError(400, 'Please choose a JPG, PNG or WebP image.');
         }
         if (photo.length > MAX_PHOTO_CHARS) throw httpError(400, 'This photo is too large. Please choose a smaller image.');
-        await EmployeeProfile.updateOne({ _id: employee._id, companyId: req.user.companyId }, { $set: { photo } }).setOptions(ANY_BRANCH);
+        if (employee) await EmployeeProfile.updateOne({ _id: employee._id, companyId: req.user.companyId }, { $set: { photo } }).setOptions(ANY_BRANCH);
+        else await User.updateOne({ _id: req.user.id }, { $set: { photo } });
         res.json({ photo, message: photo ? 'Profile photo updated.' : 'Profile photo removed.' });
     } catch (error) {
         send(res, error, 'Could not save your photo');

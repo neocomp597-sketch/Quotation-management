@@ -25,6 +25,7 @@ const db = install((query) => {
     if (name === 'LeaveRequest' && query.op === 'countDocuments') return 7;
     if (name === 'LeaveRequest' && query.op === 'findOneAndUpdate') return data.updated;
     if (name === 'EmployeeDocument' && query.op === 'findOne') return data.document;
+    if (query.op === 'updateOne') return { matchedCount: 1 };
     return new Error(`unexpected query ${name}.${query.op}`);
 });
 const realCreate = LeaveRequest.create;
@@ -101,4 +102,19 @@ test("someone else's document is not found", async () => {
     assert.equal(res.statusCode, 404);
     const filter = db.queries('EmployeeDocument', 'findOne')[0].getFilter();
     assert.equal(String(filter.employeeProfileId), String(employeeId));
+});
+
+test('the photo is kept on the employee record, or on the login when it has none', async () => {
+    const photo = 'data:image/jpeg;base64,AAAA';
+    assert.equal((await call(myProfile.setPhoto, { body: { photo } })).body.photo, photo);
+    assert.equal(db.queries('User', 'updateOne').length, 0);
+    assert.equal(db.queries('EmployeeProfile', 'updateOne')[0].getUpdate().$set.photo, photo);
+
+    db.reset();
+    data.linked = false;
+    assert.equal((await call(myProfile.setPhoto, { body: { photo } })).statusCode, 200);
+    assert.equal(db.queries('EmployeeProfile', 'updateOne').length, 0);
+    const [update] = db.queries('User', 'updateOne');
+    assert.equal(String(update.getFilter()._id), String(userId));
+    assert.equal(update.getUpdate().$set.photo, photo);
 });
