@@ -9,7 +9,7 @@ const ComplaintType = require('../models/ComplaintType');
 const { COMPLAINT_CATEGORIES, categoryOfDetail } = require('../config/complaintCategories');
 const { customerNotDeletedEmployee } = require('../utils/deletedEmployees');
 const DiscomArea = require('../models/DiscomArea');
-const { needsAllTicketFields, missingTicketFields } = require('../config/requiredTicketFields');
+const { needsAllTicketFields, missingTicketFields, isItDepartment } = require('../config/requiredTicketFields');
 const { broadcastCrmUpdate } = require('../config/socket');
 const { mgrAccessCondition, mgr1FilterCondition } = require('../utils/mgrAccess');
 const { reportingTeamOf } = require('../utils/reportingTeam');
@@ -271,7 +271,7 @@ exports.createTicket = async (req, res) => {
         if (ticketBody.isManual === true && ticketBranchId) {
             const branch = await Branch.findOne({ _id: ticketBranchId, companyId }).select('name').setOptions(CROSS_BRANCH).lean();
             const missing = needsAllTicketFields(branch) ? missingTicketFields(ticketBody) : [];
-            if (missing.length) {
+            if (missing.length && !(await raisedByIt(req.user))) {
                 return res.status(400).json({ message: `Fill in all the mandatory fields for ${branch.name}: ${missing.join(', ')}.` });
             }
         }
@@ -453,11 +453,23 @@ const canEditTicket = async (user, ticket) => {
     return isAssignedEngineer(user, ticket);
 };
 
-/** Branches the user may raise a ticket under. */
+/** Whether the user is of the IT department, by role or by the department in Employee Master. */
+const raisedByIt = async (user) => {
+    if (isItDepartment({ role: user?.role })) return true;
+    const login = await User.findOne({ _id: user?.id, companyId: user?.companyId }).select('employeeProfileId').lean();
+    if (!login?.employeeProfileId) return false;
+    const employee = await EmployeeProfile.findOne({ _id: login.employeeProfileId, companyId: user.companyId }).select('department').setOptions(CROSS_BRANCH).lean();
+    return isItDepartment({ department: employee?.department });
+};
+
+/** Branches the user may raise a ticket under, and whether the fields mandatory in a branch are optional for them. */
 exports.getTicketBranchOptions = async (req, res) => {
     try {
-        const branches = await listSelectableBranches(req.user, req.user?.companyId?.toString());
-        res.json({ branches });
+        const [branches, fieldsOptional] = await Promise.all([
+            listSelectableBranches(req.user, req.user?.companyId?.toString()),
+            raisedByIt(req.user)
+        ]);
+        res.json({ branches, fieldsOptional });
     } catch (error) {
         console.error('Ticket branch options error:', error);
         res.status(500).json({ message: error.message || 'Error loading branches' });

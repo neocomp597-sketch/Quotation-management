@@ -7,6 +7,7 @@ import { toast } from 'react-toastify';
 import { MdCalendarToday, MdExpandLess, MdExpandMore, MdAdd, MdSearch, MdFilterList, MdArrowForward, MdEdit, MdDelete, MdPublish, MdFileDownload, MdInfoOutline, MdPhotoCamera, MdCloudUpload, MdPeople, MdAccountTree, MdCorporateFare, MdPrint, MdVisibility, MdArrowUpward, MdArrowDownward, MdUnfoldMore } from 'react-icons/md';
 import PaginationControls from '../components/PaginationControls';
 import PortalDropdown from '../components/PortalDropdown';
+import AssignEngineerField from '../components/AssignEngineerField';
 import TicketAssigneePicker from '../components/TicketAssigneePicker';
 import Modal from '../components/Modal';
 import SearchableSelect from '../components/SearchableSelect';
@@ -299,6 +300,7 @@ const CSMTickets = () => {
         csmService.getTicketBranchOptions()
             .then(res => setTicketBranchOptions({
                 branches: Array.isArray(res.data?.branches) ? res.data.branches : [],
+                fieldsOptional: res.data?.fieldsOptional === true,
             }))
             .catch(err => console.error('Error loading ticket branches:', err));
     }, []);
@@ -310,8 +312,8 @@ const CSMTickets = () => {
     // lookup names the branch (getAssetSummary's ticketBranch); null for the selected branch's serials.
     const [serialBranch, setSerialBranch] = useState(null);
     const [manualSerialBranch, setManualSerialBranch] = useState(null);
-    // The manual form in ULARIA: every product, complaint and Discom field is mandatory.
-    const strictManual = needsAllTicketFields(manualSerialBranch || activeBranch);
+    // The manual form in ULARIA: every product, complaint and Discom field is mandatory, but not for IT.
+    const strictManual = !ticketBranchOptions.fieldsOptional && needsAllTicketFields(manualSerialBranch || activeBranch);
     const serialBranchParams = (branch) => (branch?._id ? { branchIds: String(branch._id) } : {});
     // Picks the serial's branch on the form; a later serial of the selected branch puts the form
     // back on the selected branch, unless the user has picked another branch meanwhile.
@@ -1192,6 +1194,20 @@ const CSMTickets = () => {
         }
     };
 
+    // The engineer chosen on a raise-ticket form; the ticket is assigned as soon as it is raised.
+    const [newTicketEngineer, setNewTicketEngineer] = useState(null);
+    const assignNewTicket = async (ticket) => {
+        const engineer = newTicketEngineer;
+        if (!engineer || !ticket?._id) return;
+        setNewTicketEngineer(null);
+        try {
+            await csmService.assignTicket(ticket._id, { assignedEngineerId: engineer._id, assignedEngineerIds: [engineer._id] }, { branchId: ticket.branchId });
+            toast.success(`${ticket.ticketNo} assigned to ${engineer.name}`);
+        } catch (error) {
+            toast.warn(`${ticket.ticketNo} was raised, but not assigned to ${engineer.name}: ${error.response?.data?.message || 'please assign it from the list'}`);
+        }
+    };
+
     // A ticket opens only in its own branch: from the Analytics view of other branches, switch to it first.
     const openTicket = async (ticket) => {
         const branch = ticket?.branchId;
@@ -1732,6 +1748,7 @@ const CSMTickets = () => {
             }
 
             toast.success('Support ticket generated successfully!');
+            await assignNewTicket(ticketRes.data);
             // A ticket raised for another branch is shown only in that branch.
             if (ticketBranch && String(ticketBranch) !== String(activeBranchId)) {
                 const raisedIn = ticketBranchOptions.branches.find(b => String(b._id) === String(ticketBranch));
@@ -1929,6 +1946,7 @@ const CSMTickets = () => {
             }
 
             toast.success('Manual Support ticket registered successfully!');
+            await assignNewTicket(ticketRes.data);
             if (manualSerialBranch?._id && String(manualSerialBranch._id) !== String(activeBranchId)) {
                 toast.info(`It was raised under ${manualSerialBranch.name}. Switch to that branch at the top of the screen to see it.`);
             }
@@ -2002,6 +2020,7 @@ const CSMTickets = () => {
     // `pincodeOptional`: raised from Serial No Transfer, where the pincode may be left empty (client, 2026-12-26)
     // and the priority starts at Medium (client, 2026-12-28).
     const openNewTicket = (serialNumber = '', { pincodeOptional = false } = {}) => {
+        setNewTicketEngineer(null);
         setAssetInfoOpen(false);
         setTicketDetailsOpen(false);
         const defaultPriority = priorities.find(p => p.name?.toLowerCase() === (pincodeOptional ? 'medium' : 'low'));
@@ -3821,7 +3840,7 @@ const CSMTickets = () => {
                             >
                                 <span className="flex items-center gap-1.5 text-xs font-black uppercase tracking-wider text-slate-700 hover:text-primary-600">
                                     {ticketDetailsOpen ? <MdExpandLess size={20} /> : <MdExpandMore size={20} />}
-                                    Branch, Contact, Priority &amp; Complaint Details
+                                    Branch, Contact, Assign Engineer, Priority &amp; Complaint Details
                                 </span>
                                 <span className="text-[10px] font-bold text-slate-400">{ticketDetailsOpen ? 'Hide' : 'Show'}</span>
                                 {!ticketDetailsOpen && (
@@ -3829,6 +3848,7 @@ const CSMTickets = () => {
                                         {[
                                             ticketBranchOptions.branches.find(b => String(b._id) === String(ticketBranch))?.name,
                                             selectedPriorityInfo?.name && `Priority: ${selectedPriorityInfo.name}`,
+                                            newTicketEngineer && `Engineer: ${newTicketEngineer.name}`,
                                             formData.contactPhone && `Phone: ${formData.contactPhone}`,
                                         ].filter(Boolean).join(' · ')}
                                     </span>
@@ -3848,6 +3868,14 @@ const CSMTickets = () => {
                                 noResultsText="No branches available"
                             />
                         </div>
+                        {canModifyTickets && (
+                            <AssignEngineerField
+                                branchId={ticketBranch}
+                                value={newTicketEngineer}
+                                onChange={setNewTicketEngineer}
+                                labelClass="block text-[10px] font-black text-slate-400 uppercase tracking-widest mb-1"
+                            />
+                        )}
                         <div>
                             <div className="flex justify-between items-center mb-1">
                                 <label className="block text-[10px] font-black text-slate-400 uppercase tracking-widest">Ticket Source</label>
@@ -4957,6 +4985,15 @@ const CSMTickets = () => {
                                 onAddOption={can('csm_masters', 'create') ? handleAddPriorityDropdown : undefined}
                             />
                         </div>
+
+                        {canModifyTickets && (
+                            <AssignEngineerField
+                                branchId={String(manualSerialBranch?._id || activeBranchId || '')}
+                                value={newTicketEngineer}
+                                onChange={setNewTicketEngineer}
+                                labelClass="block text-[10px] font-black text-slate-400 uppercase tracking-widest mb-1.5"
+                            />
+                        )}
 
                         <ComplaintFields
                             types={complaintTypes}
