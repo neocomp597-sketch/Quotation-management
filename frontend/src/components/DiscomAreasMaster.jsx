@@ -284,7 +284,7 @@ const TICKET_FIELDS = [
     { level: 'subDivision', field: 'subDivisionId' },
 ];
 
-export const TicketDiscomFields = ({ value, onChange, labelClass: labelStyle = labelClass }) => {
+export const TicketDiscomFields = ({ value, onChange, labelClass: labelStyle = labelClass, required = false }) => {
     const [lists, setLists] = useState({});
     const parentOf = (index) => (index === 0 ? 'root' : value[TICKET_FIELDS[index - 1].field] || '');
 
@@ -315,7 +315,7 @@ export const TicketDiscomFields = ({ value, onChange, labelClass: labelStyle = l
         const options = (lists[`${level}:${parentId}`] || []).map((entry) => ({ value: entry._id, id: entry._id, label: entry.code ? `${entry.name} (${entry.code})` : entry.name }));
         return (
             <div key={field}>
-                <label className={labelStyle}>{label}</label>
+                <label className={labelStyle}>{label}{required && ' *'}</label>
                 <SearchableSelect
                     options={options}
                     value={value[field] || ''}

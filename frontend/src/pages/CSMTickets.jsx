@@ -22,6 +22,7 @@ import AssetEntryDetails from '../components/AssetEntryDetails';
 import { openCallSheetWindow, printTicketCallSheet } from '../utils/ticketCallSheet';
 import { MobileCard, MobileCardActions, MobileCardHead, MobileCardList, MobileField, MobileFields } from '../components/SerialMobileCards';
 import { TicketDiscomFields } from '../components/DiscomAreasMaster';
+import { needsAllTicketFields, missingTicketFields } from '../utils/requiredTicketFields';
 
 const statusStyles = {
     'Open': 'bg-emerald-50 text-emerald-600 border-emerald-200',
@@ -183,9 +184,9 @@ const ticketCustomerLabel = (c) => {
 };
 
 // Site Name, after Sub Division: typed by hand (client, 2026-12-21).
-const SiteNameField = ({ value, onChange, labelClass }) => (
+const SiteNameField = ({ value, onChange, labelClass, required = false }) => (
     <div>
-        <label className={labelClass}>Site Name</label>
+        <label className={labelClass}>Site Name{required && ' *'}</label>
         <input
             type="text"
             aria-label="Site Name"
@@ -214,13 +215,13 @@ const ComplaintCategoryField = ({ value, onChange, labelClass }) => (
 );
 
 // Type of Complaint and, for the chosen type, its Details of Complaint (CSM Config > Complaint Types).
-const ComplaintFields = ({ types, typeId, detail, onChange, labelClass, firstClassName = '' }) => {
+const ComplaintFields = ({ types, typeId, detail, onChange, labelClass, firstClassName = '', required = false }) => {
     const activeTypes = types.filter((type) => type.status !== 'Inactive');
     const selectedType = activeTypes.find((type) => type._id === typeId);
     return (
         <>
             <div className={firstClassName}>
-                <label className={labelClass}>Type of Complaint</label>
+                <label className={labelClass}>Type of Complaint{required && ' *'}</label>
                 <SearchableSelect
                     options={activeTypes.map((type) => ({ value: type._id, label: type.name, id: type._id }))}
                     value={typeId || ''}
@@ -231,7 +232,7 @@ const ComplaintFields = ({ types, typeId, detail, onChange, labelClass, firstCla
                 />
             </div>
             <div>
-                <label className={labelClass}>Details of Complaint</label>
+                <label className={labelClass}>Details of Complaint{required && ' *'}</label>
                 <SearchableSelect
                     options={(selectedType?.details || []).map((value) => ({ value, label: value, id: value }))}
                     value={detail || ''}
@@ -309,6 +310,8 @@ const CSMTickets = () => {
     // lookup names the branch (getAssetSummary's ticketBranch); null for the selected branch's serials.
     const [serialBranch, setSerialBranch] = useState(null);
     const [manualSerialBranch, setManualSerialBranch] = useState(null);
+    // The manual form in ULARIA: every product, complaint and Discom field is mandatory.
+    const strictManual = needsAllTicketFields(manualSerialBranch || activeBranch);
     const serialBranchParams = (branch) => (branch?._id ? { branchIds: String(branch._id) } : {});
     // Picks the serial's branch on the form; a later serial of the selected branch puts the form
     // back on the selected branch, unless the user has picked another branch meanwhile.
@@ -1781,6 +1784,11 @@ const CSMTickets = () => {
             toast.error('Pincode must be exactly 6 numeric digits');
             return;
         }
+        const missing = strictManual ? missingTicketFields(manualFormData, { typedProduct: isManualProductText }) : [];
+        if (missing.length) {
+            toast.error(`Fill in all the mandatory fields: ${missing.join(', ')}`);
+            return;
+        }
         try {
             // 1. Resolve Customer
             let customerId = '';
@@ -1885,6 +1893,8 @@ const CSMTickets = () => {
                 typeName: typeId ? undefined : selectedTypeName,
                 productId,
                 assetId,
+                // A serial number not in Invoice Bulk Upload is kept on the ticket as typed.
+                ...(strictManual ? { serialNumber: cleanSerial } : {}),
                 issueTitle: manualFormData.issueTitle,
                 complaintTypeId: manualFormData.complaintTypeId || null,
                 complaintDetail: manualFormData.complaintDetail || '',
@@ -4671,7 +4681,7 @@ const CSMTickets = () => {
                         {/* 1. Product Serial No. - FIRST FIELD */}
                         <div className="md:col-span-2 lg:col-span-3 p-4 bg-primary-50/40 border border-primary-200/80 rounded-2xl">
                             <label className="block text-xs font-black text-primary-900 uppercase tracking-widest mb-1.5">
-                                Product Serial No. <span className="text-[10px] text-primary-600 font-bold lowercase">(Primary Field – enter serial no. to auto-fill customer & product details)</span>
+                                Product Serial No.{strictManual && ' *'} <span className="text-[10px] text-primary-600 font-bold lowercase">(Primary Field – enter serial no. to auto-fill customer & product details)</span>
                             </label>
                             <div className="relative">
                                 <input
@@ -4836,7 +4846,7 @@ const CSMTickets = () => {
                         {/* Product Link (Search Product) */}
                         <div>
                             <div className="flex justify-between items-center mb-1.5">
-                                <label className="block text-[10px] font-black text-slate-400 uppercase tracking-widest">Product Name</label>
+                                <label className="block text-[10px] font-black text-slate-400 uppercase tracking-widest">Product Name{strictManual && ' *'}</label>
                                 <button
                                     type="button"
                                     onClick={() => {
@@ -4955,15 +4965,18 @@ const CSMTickets = () => {
                             onChange={(changes) => setManualFormData((prev) => ({ ...prev, ...changes }))}
                             labelClass="block text-[10px] font-black text-slate-400 uppercase tracking-widest mb-1.5"
                             firstClassName="lg:col-start-1"
+                            required={strictManual}
                         />
                         <TicketDiscomFields
                             value={manualFormData}
                             onChange={(changes) => setManualFormData((prev) => ({ ...prev, ...changes }))}
                             labelClass="block text-[10px] font-black text-slate-400 uppercase tracking-widest mb-1.5"
+                            required={strictManual}
                         />
                         <SiteNameField
                             value={manualFormData.siteName}
                             onChange={(siteName) => setManualFormData((prev) => ({ ...prev, siteName }))}
+                            required={strictManual}
                             labelClass="block text-[10px] font-black text-slate-400 uppercase tracking-widest mb-1.5"
                         />
                         <ComplaintCategoryField

@@ -9,6 +9,7 @@ const ComplaintType = require('../models/ComplaintType');
 const { COMPLAINT_CATEGORIES, categoryOfDetail } = require('../config/complaintCategories');
 const { customerNotDeletedEmployee } = require('../utils/deletedEmployees');
 const DiscomArea = require('../models/DiscomArea');
+const { needsAllTicketFields, missingTicketFields } = require('../config/requiredTicketFields');
 const { broadcastCrmUpdate } = require('../config/socket');
 const { mgrAccessCondition, mgr1FilterCondition } = require('../utils/mgrAccess');
 const { reportingTeamOf } = require('../utils/reportingTeam');
@@ -265,6 +266,14 @@ exports.createTicket = async (req, res) => {
                 return res.status(403).json({ message: 'You do not have access to the selected branch.' });
             }
             ticketBranchId = requestedBranch.branchId;
+        }
+
+        if (ticketBody.isManual === true && ticketBranchId) {
+            const branch = await Branch.findOne({ _id: ticketBranchId, companyId }).select('name').setOptions(CROSS_BRANCH).lean();
+            const missing = needsAllTicketFields(branch) ? missingTicketFields(ticketBody) : [];
+            if (missing.length) {
+                return res.status(400).json({ message: `Fill in all the mandatory fields for ${branch.name}: ${missing.join(', ')}.` });
+            }
         }
 
         if (ticketBody.contactId) {
