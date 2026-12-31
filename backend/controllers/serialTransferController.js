@@ -502,6 +502,80 @@ exports.listSerials = async (req, res) => {
 };
 
 /**
+ * The serials of the MGR Asset Dashboard counted per product, most first: `items` ({ key, productCode,
+ * productName, count, mgr, matches }; `matches` are the Asset conditions of the product's serials),
+ * the MGR values they carry (`mgrs`, by id), and the `query` and `scope` they were counted with.
+ */
+const countedProducts = async (req) => {
+    const query = {};
+    const status = assetStatusCondition(req.query.status);
+    if (status) query.status = status;
+    const emails = cleanText(req.query.emails);
+    if (emails.includes('@')) {
+        const pattern = searchPattern(emails);
+        const { customerIds } = await matchingMasterIds(req.user.companyId, pattern);
+        query.$and = [{ $or: [{ customerId: { $in: customerIds } }, { customerNameStr: pattern }, { customerCode: pattern }] }];
+    }
+    const [{ products: allowedProducts, mgrAccess }, scope] = await Promise.all([productScope(req, {}), listScope(req)]);
+    if (allowedProducts) query.productId = allowedProducts;
+
+    const rows = await Asset.aggregate([
+        { $match: Asset.find().cast(Asset, inScope(query, scope)) },
+        {
+            $group: {
+                _id: { productId: '$productId', productCode: { $cond: [{ $ifNull: ['$productId', false] }, '', '$productCode'] } },
+                count: { $sum: 1 },
+                productName: { $first: '$productName' }
+            }
+        }
+    ]).option(scope.options);
+
+    const mgrPopulate = MGR_KEYS.map((key) => ({ path: key, select: 'code description', options: { bypassTenant: true } }));
+    const linkedIds = rows.map((row) => row._id.productId).filter(Boolean);
+    const unlinked = rows.filter((row) => !row._id.productId).map((row) => ({ productCode: row._id.productCode }));
+    const [linkedProducts, byCode] = await Promise.all([
+        linkedIds.length
+            ? Product.find({ _id: { $in: linkedIds } }).select(`productCode productName description ${MGR_KEYS.join(' ')}`)
+                .setOptions({ bypassTenant: true }).populate(mgrPopulate).lean()
+            : [],
+        loadProductsByCode(unlinked, req.user.companyId, { withMgrs: true })
+    ]);
+    const productById = new Map(linkedProducts.map((product) => [String(product._id), product]));
+
+    const mgrs = new Map();
+    const items = new Map();
+    rows.forEach((row) => {
+        const product = row._id.productId
+            ? productById.get(String(row._id.productId))
+            : byCode.get(normalizeProductKey(row._id.productCode));
+        const key = product ? String(product._id) : `code:${normalizeProductKey(row._id.productCode) || String(row._id.productId || '')}`;
+        const item = items.get(key);
+        const match = row._id.productId ? { productId: row._id.productId } : { productId: null, productCode: row._id.productCode ?? null };
+        if (item) { item.count += row.count; item.matches.push(match); return; }
+        const mgr = {};
+        MGR_KEYS.forEach((level) => {
+            const value = product?.[level];
+            if (!value?._id) { mgr[level] = null; return; }
+            mgr[level] = String(value._id);
+            mgrs.set(String(value._id), { _id: String(value._id), level, code: cleanText(value.code), description: cleanText(value.description) });
+        });
+        items.set(key, {
+            key,
+            productId: product?._id || null,
+            productCode: cleanText(product?.productCode) || cleanText(row._id.productCode),
+            productName: resolveProductDescription(product) || cleanText(row.productName) || cleanText(row._id.productCode) || 'No product',
+            count: row.count,
+            mgr,
+            matches: [match]
+        });
+    });
+    return {
+        items: [...items.values()].sort((a, b) => b.count - a.count || a.productName.localeCompare(b.productName, 'en', { sensitivity: 'base' }) || a.key.localeCompare(b.key)),
+        mgrs, query, scope, mgrAccess
+    };
+};
+
+/**
  * GET /api/asset-dashboard/mgr?status=&branchIds=&emails=: MGR Asset Dashboard (Quotations, client
  * 2026-11-30). The serials the Serial No List shows (same branch rule, MGR access and status
  * filter) counted per product, each product with its MGR 1-5 from Product Master, so the screen
@@ -513,68 +587,7 @@ exports.listSerials = async (req, res) => {
  */
 exports.mgrAssetSummary = async (req, res) => {
     try {
-        const query = {};
-        const status = assetStatusCondition(req.query.status);
-        if (status) query.status = status;
-        const emails = cleanText(req.query.emails);
-        if (emails.includes('@')) {
-            const pattern = searchPattern(emails);
-            const { customerIds } = await matchingMasterIds(req.user.companyId, pattern);
-            query.$and = [{ $or: [{ customerId: { $in: customerIds } }, { customerNameStr: pattern }, { customerCode: pattern }] }];
-        }
-        const [{ products: allowedProducts, mgrAccess }, scope] = await Promise.all([productScope(req, {}), listScope(req)]);
-        if (allowedProducts) query.productId = allowedProducts;
-
-        const rows = await Asset.aggregate([
-            { $match: Asset.find().cast(Asset, inScope(query, scope)) },
-            {
-                $group: {
-                    _id: { productId: '$productId', productCode: { $cond: [{ $ifNull: ['$productId', false] }, '', '$productCode'] } },
-                    count: { $sum: 1 },
-                    productName: { $first: '$productName' }
-                }
-            }
-        ]).option(scope.options);
-
-        const mgrPopulate = MGR_KEYS.map((key) => ({ path: key, select: 'code description', options: { bypassTenant: true } }));
-        const linkedIds = rows.map((row) => row._id.productId).filter(Boolean);
-        const unlinked = rows.filter((row) => !row._id.productId).map((row) => ({ productCode: row._id.productCode }));
-        const [linkedProducts, byCode] = await Promise.all([
-            linkedIds.length
-                ? Product.find({ _id: { $in: linkedIds } }).select(`productCode productName description ${MGR_KEYS.join(' ')}`)
-                    .setOptions({ bypassTenant: true }).populate(mgrPopulate).lean()
-                : [],
-            loadProductsByCode(unlinked, req.user.companyId, { withMgrs: true })
-        ]);
-        const productById = new Map(linkedProducts.map((product) => [String(product._id), product]));
-
-        const mgrs = new Map();
-        const items = new Map();
-        let total = 0;
-        rows.forEach((row) => {
-            total += row.count;
-            const product = row._id.productId
-                ? productById.get(String(row._id.productId))
-                : byCode.get(normalizeProductKey(row._id.productCode));
-            const key = product ? String(product._id) : `code:${normalizeProductKey(row._id.productCode) || String(row._id.productId || '')}`;
-            const item = items.get(key);
-            if (item) { item.count += row.count; return; }
-            const mgr = {};
-            MGR_KEYS.forEach((level) => {
-                const value = product?.[level];
-                if (!value?._id) { mgr[level] = null; return; }
-                mgr[level] = String(value._id);
-                mgrs.set(String(value._id), { _id: String(value._id), level, code: cleanText(value.code), description: cleanText(value.description) });
-            });
-            items.set(key, {
-                key,
-                productId: product?._id || null,
-                productCode: cleanText(product?.productCode) || cleanText(row._id.productCode),
-                productName: resolveProductDescription(product) || cleanText(row.productName) || cleanText(row._id.productCode) || 'No product',
-                count: row.count,
-                mgr
-            });
-        });
+        const { items, mgrs, mgrAccess } = await countedProducts(req);
 
         // The values no serial carries yet. A level the user's access names keeps only the values left
         // to them there (products carrying another value of it are hidden); other levels keep them all.
@@ -590,8 +603,8 @@ exports.mgrAssetSummary = async (req, res) => {
         });
 
         return res.json({
-            total,
-            products: [...items.values()].sort((a, b) => b.count - a.count || a.productName.localeCompare(b.productName, 'en', { sensitivity: 'base' })),
+            total: items.reduce((sum, item) => sum + item.count, 0),
+            products: items.map(({ matches, ...item }) => item),
             mgrs: [...mgrs.values()],
             mgrAccess: await describeMgrAccess(mgrAccess)
         });
@@ -2412,7 +2425,7 @@ const recordReturnToStock = async (asset, customer, { returnDate, remarks = '', 
 // Shared with the User Log and the attributes of a serial (serialUserLogController, serialAttributeController).
 exports.listTools = {
     cleanText, httpError, sendError, getPagination, dateRange, listScope, recordScopeCondition, branchLabel,
-    scopedSerial, loadProductsByCode, pickProduct, loadSerial
+    scopedSerial, loadProductsByCode, pickProduct, loadSerial, countedProducts
 };
 
 // Employee asset steps shared with Own Assets (controllers/ownAssetController.js).

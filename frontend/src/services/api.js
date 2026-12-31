@@ -558,6 +558,7 @@ export const serialTransferService = {
 // MGR Asset Dashboard: serial counts per product, each product with its MGR 1-5.
 export const assetDashboardService = {
   mgrSummary: (params = {}) => api.get('/asset-dashboard/mgr', { params, cache: false }),
+  mgrSerials: (params = {}) => api.get('/asset-dashboard/mgr/serials', { params, cache: false }),
 };
 
 // Own Assets: company items held by the user (mine), their manager (manager) and their team (team).

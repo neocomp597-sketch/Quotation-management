@@ -4,6 +4,7 @@ import { MdExpandLess, MdExpandMore, MdRefresh, MdSearch, MdUnfoldLess, MdUnfold
 import { assetDashboardService } from '../services/api';
 import { useAuth } from '../context/AuthContext';
 import MgrAccessNotice from '../components/MgrAccessNotice';
+import MgrSerialsTable from '../components/MgrSerialsTable';
 import BranchChips from '../components/BranchChips';
 import { FiltersButton } from '../components/FiltersFold';
 import useFiltersOpen from '../hooks/useFiltersOpen';
@@ -14,7 +15,8 @@ import { pasteEmailList } from '../utils/emailSearch';
  * MGR Asset Dashboard (Inventory; client 2026-11-30, moved from Quotations 2026-12-01): the Invoice Bulk Upload serial numbers of the
  * working branch, counted per product. MGR1 to MGR5 are the five levels of Product Master; choosing
  * one lists its values (e.g. the MGR1 "IT") as Code / Description rows like Product MGR Master, all
- * closed (client 2026-12-21); a click opens the products under a value with the count of each. The server sends the counts once with every product's MGR 1-5 (serialTransferController
+ * closed (client 2026-12-21); a click opens the serial numbers under a value, product by product
+ * (client 2026-12-30, components/MgrSerialsTable). The server sends the counts once with every product's MGR 1-5 (serialTransferController
  * mgrAssetSummary), so switching level needs no new request. The MGR1-MGR5 dropdowns (client
  * 2026-12-23, as in Product Master) narrow everything to the products carrying the values picked and
  * show their asset count; each dropdown lists every value of its level in Product MGR Master (client
@@ -145,7 +147,8 @@ const MgrAssetDashboard = () => {
     })), [shownProducts, mgrById]);
 
     const text = typedEmails ? '' : search.trim().toLowerCase();
-    // `hit`: a product of the group matches the search, so the group opens to show it.
+    // `hit`: a product of the group matches the search, so the group opens to show it; `narrowed`: only
+    // those products are left in it.
     const groups = useMemo(() => {
         const all = groupsOf(shownProducts, level, mgrById);
         if (!text) return all;
@@ -154,7 +157,7 @@ const MgrAssetDashboard = () => {
                 const matching = group.products.filter((product) => matches([product.productName, product.productCode], text));
                 const hit = matching.length > 0;
                 if (matches([group.code, group.description, `${group.code} - ${group.description}`], text)) return { ...group, hit };
-                return hit ? { ...group, hit, products: matching, count: matching.reduce((sum, product) => sum + product.count, 0) } : null;
+                return hit ? { ...group, hit, narrowed: true, products: matching, count: matching.reduce((sum, product) => sum + product.count, 0) } : null;
             })
             .filter(Boolean);
     }, [shownProducts, level, mgrById, text]);
@@ -359,19 +362,19 @@ const MgrAssetDashboard = () => {
                                                 <CountPill value={group.count} strong />
                                             </button>
                                             {open && (
-                                                <ul className="divide-y divide-slate-100 border-t border-slate-100 bg-slate-50/60">
-                                                    {group.products.map((product) => (
-                                                        <li key={product.key} className="flex items-center justify-between gap-3 py-2.5 pl-12 pr-4">
-                                                            <span className="min-w-0">
-                                                                <span className="block text-sm font-semibold text-slate-800 break-words">{product.productName}</span>
-                                                                {product.productCode && product.productCode !== product.productName && (
-                                                                    <span className="block text-[11px] font-mono text-slate-400">{product.productCode}</span>
-                                                                )}
-                                                            </span>
-                                                            <CountPill value={product.count} />
-                                                        </li>
-                                                    ))}
-                                                </ul>
+                                                <MgrSerialsTable
+                                                    key={`${view} ${status} ${branchIds || ''} ${emails}`}
+                                                    params={{
+                                                        level,
+                                                        group: group.key,
+                                                        ...Object.fromEntries(pickedLevels.map((key) => [key, picked[key]])),
+                                                        search: group.narrowed ? text : undefined,
+                                                        status: status || undefined,
+                                                        branchIds,
+                                                        emails: emails || undefined,
+                                                    }}
+                                                    countOf={(key) => group.products.find((product) => product.key === key)?.count}
+                                                />
                                             )}
                                         </div>
                                     );

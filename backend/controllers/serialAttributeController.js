@@ -73,6 +73,8 @@ const loadFields = async (req) => {
     };
 };
 
+exports.fieldsOf = fieldsOf; // also the attribute columns of the MGR Asset Dashboard
+
 /** GET /serial-transfers/serials/:assetId/attributes: the fields of the pop-up with their values. */
 exports.getSerialAttributes = async (req, res) => {
     try {
