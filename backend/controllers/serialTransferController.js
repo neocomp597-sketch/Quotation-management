@@ -523,7 +523,7 @@ const countedProducts = async (req) => {
         { $match: Asset.find().cast(Asset, inScope(query, scope)) },
         {
             $group: {
-                _id: { productId: '$productId', productCode: { $cond: [{ $ifNull: ['$productId', false] }, '', '$productCode'] } },
+                _id: { productId: '$productId', productCode: '$productCode' },
                 count: { $sum: 1 },
                 productName: { $first: '$productName' }
             }
@@ -532,26 +532,30 @@ const countedProducts = async (req) => {
 
     const mgrPopulate = MGR_KEYS.map((key) => ({ path: key, select: 'code description', options: { bypassTenant: true } }));
     const linkedIds = rows.map((row) => row._id.productId).filter(Boolean);
-    const unlinked = rows.filter((row) => !row._id.productId).map((row) => ({ productCode: row._id.productCode }));
-    const [linkedProducts, byCode] = await Promise.all([
-        linkedIds.length
-            ? Product.find({ _id: { $in: linkedIds } }).select(`productCode productName description ${MGR_KEYS.join(' ')}`)
-                .setOptions({ bypassTenant: true }).populate(mgrPopulate).lean()
-            : [],
-        loadProductsByCode(unlinked, req.user.companyId, { withMgrs: true })
-    ]);
+    const linkedProducts = linkedIds.length
+        ? await Product.find({ _id: { $in: linkedIds } }).select(`productCode productName description ${MGR_KEYS.join(' ')}`)
+            .setOptions({ bypassTenant: true }).populate(mgrPopulate).lean()
+        : [];
     const productById = new Map(linkedProducts.map((product) => [String(product._id), product]));
+    // No product linked, or one since deleted from Product Master (client, 2026-12-31: laptops uploaded
+    // before their product was entered again were missing): matched by product code, as the lists do.
+    const linkedTo = (row) => productById.get(String(row._id.productId || ''));
+    const unlinked = rows.filter((row) => !linkedTo(row)).map((row) => ({ productCode: row._id.productCode }));
+    const byCode = await loadProductsByCode(unlinked, req.user.companyId, { withMgrs: true });
 
     const mgrs = new Map();
     const items = new Map();
     rows.forEach((row) => {
-        const product = row._id.productId
-            ? productById.get(String(row._id.productId))
-            : byCode.get(normalizeProductKey(row._id.productCode));
+        const linked = linkedTo(row);
+        const product = linked || byCode.get(normalizeProductKey(row._id.productCode));
         const key = product ? String(product._id) : `code:${normalizeProductKey(row._id.productCode) || String(row._id.productId || '')}`;
         const item = items.get(key);
-        const match = row._id.productId ? { productId: row._id.productId } : { productId: null, productCode: row._id.productCode ?? null };
-        if (item) { item.count += row.count; item.matches.push(match); return; }
+        const match = linked ? { productId: linked._id } : { productId: row._id.productId || null, productCode: row._id.productCode ?? null };
+        if (item) {
+            item.count += row.count;
+            if (!linked || !item.matches.some((other) => other.productId === linked._id && !('productCode' in other))) item.matches.push(match);
+            return;
+        }
         const mgr = {};
         MGR_KEYS.forEach((level) => {
             const value = product?.[level];
@@ -580,7 +584,7 @@ const countedProducts = async (req) => {
  * 2026-11-30). The serials the Serial No List shows (same branch rule, MGR access and status
  * filter) counted per product, each product with its MGR 1-5 from Product Master, so the screen
  * groups the same counts under any level without asking again. A serial whose product is not
- * linked is matched by product code, as the list does; one with no product at all is its own row
+ * linked, or was deleted, is matched by product code, as the list does; one with no product at all is its own row
  * with no MGR. `mgrs` lists the values the products carry and every other active value of Product
  * MGR Master (client 2026-12-24: the MGR dropdowns offer all of them), apart from those the user's
  * MGR access hides. `emails` (one or several email IDs) counts only what those people hold.

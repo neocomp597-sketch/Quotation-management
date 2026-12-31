@@ -37,7 +37,7 @@ const db = install((query) => {
         const filter = query.getFilter();
         if (filter._id) return [laptop, monitor];
         // Unlinked serials are matched by product code (loadProductsByCode)
-        return filter.$or.some((condition) => condition.productCode.test('MON-22')) ? [monitor] : [];
+        return [laptop, monitor].filter((product) => filter.$or.some((condition) => condition.productCode.test(product.productCode)));
     }
     if (name === 'MGR' && query.op === 'find') {
         const ids = query.getFilter()._id?.$in?.map(String);
@@ -64,6 +64,15 @@ test('counts serials per product, a serial without a product link counted with t
     assert.deepEqual(counts, { 'Old printer': 4, Laptop: 3, Monitor: 3, 'Mystery item': 1 });
     // Most serials first
     assert.deepEqual(res.body.products.map((product) => product.count), [4, 3, 3, 1]);
+});
+
+test('a serial of a product since deleted is counted with the product of its code', async () => {
+    rows.push({ _id: { productId: deletedProductId, productCode: 'lap-01' }, count: 5, productName: 'Lenovo V14' });
+    try {
+        const { body } = await summary();
+        assert.equal(body.products.find((product) => product.productName === 'Laptop').count, 8);
+        assert.equal(body.total, 16);
+    } finally { rows.pop(); }
 });
 
 test('each product carries its MGR 1-5 ids, with the MGR values listed once', async () => {
