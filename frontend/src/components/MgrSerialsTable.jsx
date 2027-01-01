@@ -14,7 +14,7 @@ const HEADINGS = ['Product Code', 'Serial No.', 'User Email ID', 'Branch', 'Attr
 const formatCount = (value) => Number(value || 0).toLocaleString('en-IN');
 const Empty = () => <span className="text-slate-300">—</span>;
 
-const MgrSerialsTable = ({ params, countOf }) => {
+const MgrSerialsTable = ({ params, countOf, actions }) => {
     const box = useRef(null);
     const [near, setNear] = useState(false);
     const [page, setPage] = useState(1);
@@ -52,6 +52,7 @@ const MgrSerialsTable = ({ params, countOf }) => {
 
     return (
         <div ref={box} className="border-t border-slate-100 bg-slate-50/60 px-2 py-3 sm:px-4">
+            {actions && <div className="mb-2 flex justify-end">{actions}</div>}
             {error && (
                 <p className="text-xs font-semibold text-rose-700">
                     {error} <button type="button" onClick={retry} className="ml-2 underline">Try again</button>

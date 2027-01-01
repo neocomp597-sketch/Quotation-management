@@ -5,6 +5,7 @@ import { assetDashboardService } from '../services/api';
 import { useAuth } from '../context/AuthContext';
 import MgrAccessNotice from '../components/MgrAccessNotice';
 import MgrSerialsTable from '../components/MgrSerialsTable';
+import MgrExportButton from '../components/MgrExportButton';
 import BranchChips from '../components/BranchChips';
 import { FiltersButton } from '../components/FiltersFold';
 import useFiltersOpen from '../hooks/useFiltersOpen';
@@ -190,6 +191,17 @@ const MgrAssetDashboard = () => {
         ? `${branchPicker.selected.length} selected ${branchPicker.selected.length === 1 ? 'branch' : 'branches'}`
         : activeBranch?.name || activeBranch?.code || '';
 
+    // The filters of the screen, as the serial numbers and their Excel export take them.
+    const listParams = {
+        level,
+        ...Object.fromEntries(pickedLevels.map((key) => [key, picked[key]])),
+        status: status || undefined,
+        branchIds,
+        emails: emails || undefined,
+    };
+    const groupParams = (group) => ({ ...listParams, group: group.key, search: group.narrowed ? text : undefined });
+    const exportBranch = branchIds ? `${branchPicker.selected.length}_branches` : branchName;
+
     return (
         <div className="space-y-6">
             <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
@@ -288,8 +300,8 @@ const MgrAssetDashboard = () => {
                 <div className="p-4 sm:p-6 space-y-4">
                     <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                         <h2 className="text-lg font-black text-slate-900">{levelLabel(level)} – Products</h2>
-                        <div className="flex items-center gap-2">
-                            <div className="relative flex-1 sm:w-72">
+                        <div className="flex flex-wrap items-center gap-2">
+                            <div className="relative w-full sm:w-72">
                                 <MdSearch className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" size={18} />
                                 <input
                                     type="text"
@@ -301,6 +313,14 @@ const MgrAssetDashboard = () => {
                                     className="w-full pl-9 pr-3 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-sm font-semibold outline-none focus:ring-2 focus:ring-primary-500/20 focus:border-primary-500"
                                 />
                             </div>
+                            {groups.length > 0 && (
+                                <MgrExportButton
+                                    params={{ ...listParams, search: text || undefined }}
+                                    name={[levelLabel(level), exportBranch]}
+                                    count={shownTotal}
+                                    disabled={loading || typedEmails !== emails}
+                                />
+                            )}
                             {groups.length > 0 && (
                                 <button
                                     type="button"
@@ -364,15 +384,8 @@ const MgrAssetDashboard = () => {
                                             {open && (
                                                 <MgrSerialsTable
                                                     key={`${view} ${status} ${branchIds || ''} ${emails}`}
-                                                    params={{
-                                                        level,
-                                                        group: group.key,
-                                                        ...Object.fromEntries(pickedLevels.map((key) => [key, picked[key]])),
-                                                        search: group.narrowed ? text : undefined,
-                                                        status: status || undefined,
-                                                        branchIds,
-                                                        emails: emails || undefined,
-                                                    }}
+                                                    params={groupParams(group)}
+                                                    actions={<MgrExportButton params={groupParams(group)} name={[group.code, exportBranch]} count={group.count} label={`Export ${group.code} to Excel`} />}
                                                     countOf={(key) => group.products.find((product) => product.key === key)?.count}
                                                 />
                                             )}
