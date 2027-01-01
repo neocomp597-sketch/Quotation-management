@@ -559,6 +559,7 @@ export const serialTransferService = {
 export const assetDashboardService = {
   mgrSummary: (params = {}) => api.get('/asset-dashboard/mgr', { params, cache: false }),
   mgrSerials: (params = {}) => api.get('/asset-dashboard/mgr/serials', { params, cache: false }),
+  exportMgrSerials: (params = {}) => api.get('/asset-dashboard/mgr/serials/export', { params, responseType: 'blob', cache: false, timeout: 180000 }),
 };
 
 // Own Assets: company items held by the user (mine), their manager (manager) and their team (team).

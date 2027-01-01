@@ -4,7 +4,10 @@ const { test, beforeEach, after } = require('node:test');
 const assert = require('node:assert/strict');
 const mongoose = require('mongoose');
 const { install, makeRes } = require('./helpers/fakeDb');
-const { listMgrSerials } = require('../controllers/mgrAssetSerialsController');
+const { PassThrough } = require('node:stream');
+const { buffer } = require('node:stream/consumers');
+const ExcelJS = require('exceljs');
+const { listMgrSerials, exportMgrSerials } = require('../controllers/mgrAssetSerialsController');
 
 const oid = () => new mongoose.Types.ObjectId();
 const companyId = oid();
@@ -22,7 +25,8 @@ const serials = {
         row('L2', { customerId: { companyName: 'Acme', email: 'acme@x.com' } }),
         row('L3')
     ],
-    [mouse._id]: [row('M1', { customerNameStr: 'Ravi' }), row('M2')]
+    [mouse._id]: [row('M1', { customerNameStr: 'Ravi' }), row('M2')],
+    [chair._id]: [row('C1')]
 };
 
 const db = install((query) => {
@@ -78,4 +82,35 @@ test('the dropdowns and the search narrow the products, and a missing value is r
     assert.equal((await list({ search: 'mouse' })).body.total, 2);
     assert.equal((await list({ group: '' })).statusCode, 400);
     assert.equal((await list({ level: 'mgr9' })).statusCode, 400);
+});
+
+const exportRows = async (query = {}) => {
+    const res = Object.assign(new PassThrough(), { setHeader() { } });
+    const file = buffer(res);
+    await exportMgrSerials({ user: { id: String(oid()), companyId, role: 'admin' }, query: { level: 'mgr1', ...query } }, res);
+    const workbook = new ExcelJS.Workbook();
+    await workbook.xlsx.load(await file);
+    const rows = [];
+    workbook.worksheets[0].eachRow((line) => rows.push(Array.from({ length: 11 }, (_, i) => line.getCell(i + 1).value || '')));
+    return rows;
+};
+
+test('the Excel export of a value holds every serial, with its attributes', async () => {
+    const [headings, ...rows] = await exportRows({ group: String(it._id) });
+    assert.deepEqual(headings.slice(2, 8), ['Product Code', 'Product Name', 'Serial No.', 'User Name', 'User Email ID', 'Branch']);
+    assert.deepEqual(rows.map((r) => r[4]), ['L1', 'L2', 'L3', 'M1', 'M2']);
+    assert.deepEqual(rows[0], ['IT', '', 'LAP-01', 'Laptop', 'L1', 'Asha', 'asha@x.com', 'NASHIK', 'Brand: HP', 'CPU: i5', '']);
+});
+
+test('the export of the whole list follows the order and the search of the screen', async () => {
+    const codes = async (query) => (await exportRows(query)).slice(1).map((r) => `${r[0]} ${r[4]}`);
+    assert.deepEqual(await codes({}), ['FUR C1', 'IT L1', 'IT L2', 'IT L3', 'IT M1', 'IT M2']);
+    assert.deepEqual(await codes({ search: 'mouse' }), ['IT M1', 'IT M2']);
+    assert.deepEqual(await codes({ search: 'fur' }), ['FUR C1']);
+});
+
+test('an export without a level is refused', async () => {
+    const res = makeRes();
+    await exportMgrSerials({ user: { id: String(oid()), companyId, role: 'admin' }, query: {} }, res);
+    assert.equal(res.statusCode, 400);
 });
